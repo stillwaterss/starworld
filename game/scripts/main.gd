@@ -481,6 +481,13 @@ func _web_stage_geometry() -> void:
 	if bool(JavaScriptBridge.eval("window.starworldAnimationsWarm === true")):
 		_web_geometry_ready=true
 		return
+	# The phone loads with a small canvas. Render the actual starting view once
+	# instead of redrawing the whole island after each group of meshes.
+	if _mobile_web():
+		JavaScriptBridge.eval("window.starworldWarmup = {stage:1,total:2,label:'准备小镇画面'}")
+		await RenderingServer.frame_post_draw
+		_web_geometry_ready = true
+		return
 	var geometry: Array[GeometryInstance3D]=[]
 	for node in find_children("*","GeometryInstance3D",true,false):
 		if node.visible:
@@ -490,7 +497,7 @@ func _web_stage_geometry() -> void:
 
 func _web_reveal_geometry(geometry: Array[GeometryInstance3D]) -> void:
 	# Yield between small groups so first-use shader work cannot monopolise a frame.
-	var batch_size := 16 if _mobile_web() else 4
+	var batch_size := 4
 	for index in range(0, geometry.size(), batch_size):
 		JavaScriptBridge.eval("window.starworldWarmup = "+JSON.stringify({"stage":index,"total":geometry.size(),"label":"小镇画面"}))
 		for node in geometry.slice(index, mini(index + batch_size, geometry.size())):
