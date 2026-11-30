@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>星星人的小世界</title><link rel="icon" href="../assets/app_icon.png">
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>星星人的小世界</title><link rel="icon" href="../assets/app_icon.png">
 $GODOT_HEAD_INCLUDE
 <style>
 @font-face{font-family:StarworldUI;src:url("../assets/starworld-ui-v17-animations.woff2") format("woff2");font-display:swap}
@@ -21,7 +21,25 @@ body.mobile.ready #sound.playing-sound,body.mobile.ready #audio-note{display:non
 #game-recovery p{max-width:38ch;margin-inline:auto}
 #phone-full{margin-left:10px;padding-inline:14px;background:#242c4f;color:#ffedc6}
 #phone-full[hidden]{display:none}
-</style></head><body><canvas id="canvas" tabindex="0"></canvas><div id="rotate-tip">建议横屏游玩</div><section id="cover"><div class="panel"><span class="eyebrow">云海之上 · 一起慢慢散步</span><h1>星星人的小世界</h1><p>走过木桥，去看看星光下的邻居。<br>也可以找张椅子，让晚风陪你坐一会儿。</p><button id="start" disabled>正在准备启动…</button><button type="button" id="phone-full" hidden>全屏</button><a id="home" href="../">返回首页</a><progress id="progress" value="0" max="1"></progress><div id="message" role="status">正在准备启动程序，就绪后可以开始旅行。</div><div id="load-detail"></div><small>封面为游戏主题插画 · WASD 移动 / E 互动 / 移动鼠标转镜头，Esc 释放鼠标<br>存档保留在当前浏览器；首次打开仍需下载引擎和场景。</small></div></section><section id="game-recovery" hidden><h2>小岛暂时走丢了</h2><p>浏览器停止了画面渲染。重新进入会读取已有下载，进度以最近一次保存为准。</p><button type="button" id="recover-play">重新进入小岛</button></section><button id="sound">开启声音</button><div id="audio-note" role="status"></div>
+
+body.mobile:not(.ready) #rotate-tip{display:none}
+body.mobile:not(.ready) #sound{visibility:hidden}
+body.mobile #cover{background-position:43% center;overflow:auto;touch-action:pan-y;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+body.mobile .panel{width:min(460px,100%);max-height:none;position:relative;padding:20px 22px;background:linear-gradient(155deg,#172a47e8,#141a39fa);border-color:#d7b576bd;box-shadow:0 20px 48px #0c122b8c}
+body.mobile .panel h1{font-size:clamp(24px,6.4vw,36px);letter-spacing:.04em}
+body.mobile .panel .island-seal{display:block;color:#f3d694;font-size:24px;line-height:1;margin-bottom:7px}
+.island-seal,#load-phase,#boot-retry{display:none}
+body.mobile #load-phase{display:block;color:#f3d694;font-size:12px;letter-spacing:.12em;margin-bottom:5px}
+body.mobile .loading-card{margin-top:14px;padding:12px;border:1px solid #e3c18455;border-radius:14px;background:#131b35ae}
+body.mobile progress{width:100%;margin:0 0 9px;height:8px}
+body.mobile .launch-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+body.mobile #phone-full,body.mobile #home{margin:0}
+body.mobile #home{padding:4px}
+body.mobile #boot-retry:not([hidden]){display:inline-block;margin-top:6px;font-size:13px;padding:4px 12px}
+body.mobile #message{min-height:0}
+body.mobile small{line-height:1.6}
+@media(max-height:490px){body.mobile #cover{align-items:safe center}body.mobile .panel{padding:13px 16px}body.mobile .panel .island-seal{display:none}body.mobile small{margin-top:7px}}
+</style></head><body><canvas id="canvas" tabindex="0"></canvas><div id="rotate-tip">建议横屏游玩</div><section id="cover"><div class="panel"><span class="island-seal" aria-hidden="true">✦</span><span class="eyebrow">云海之上 · 一起慢慢散步</span><h1>星星人的小世界</h1><p>走过木桥，去看看星光下的邻居。<br>也可以找张椅子，让晚风陪你坐一会儿。</p><div class="launch-actions"><button id="start" disabled>正在准备启动…</button><button type="button" id="phone-full" hidden>全屏</button><a id="home" href="../">返回首页</a></div><div class="loading-card"><div id="load-phase">01 / 03 · 下载游戏</div><progress id="progress" value="0" max="1"></progress><div id="message" role="status">正在准备启动程序，就绪后可以开始旅行。</div><div id="load-detail"></div><button id="boot-retry" type="button" hidden>重新进入 · 保留已下载资源</button></div><small>封面为游戏主题插画 · WASD 移动 / E 互动 / 移动鼠标转镜头，Esc 释放鼠标<br>存档保留在当前浏览器；首次打开仍需下载引擎和场景。</small></div></section><section id="game-recovery" hidden><h2>小岛暂时走丢了</h2><p>浏览器停止了画面渲染。重新进入会读取已有下载，进度以最近一次保存为准。</p><button type="button" id="recover-play">重新进入小岛</button></section><button id="sound">开启声音</button><div id="audio-note" role="status"></div>
 <dialog id="name-dialog" aria-labelledby="name-heading">
 <form id="name-form">
 <h2 id="name-heading">给星星人改个名字</h2>
@@ -77,22 +95,27 @@ addEventListener('keydown',event=>{
 window.STAR_MIRRORS = [];
 </script><script src="../assets/star-loader-v37.js?v=mobile-38"></script><script src="$GODOT_URL" onerror="document.getElementById('message').textContent='启动程序加载失败，请刷新重试。';document.getElementById('start').textContent='重新加载';document.getElementById('start').disabled=false;document.getElementById('start').onclick=()=>location.reload()"></script><script>
 if(typeof Engine === "function"){
-const config=$GODOT_CONFIG;config.mainPack = config.executable + ".pck";config.fileSizes[config.mainPack]=config.fileSizes[config.executable+".pck"];const previewMode=new URLSearchParams(location.search).get("preview"),endingPreview=previewMode==="ending"||previewMode==="flight";if(endingPreview){config.args=["--","--test-session","--visual-review","--no-opening","--show-finale","--ending-preview"];document.querySelector("h1").textContent="小光的归途 · 送别体验";document.querySelector(".panel p").textContent="从飞艇码头直接出发，陪小光回到星空。这是独立体验进度，不会改变你原来的旅程。";}if(previewMode==="flight"){config.args.push("--flight-preview");document.querySelector("h1").textContent="飞艇往返 · 独立测试";}if(window.starworldMobile){
+const config=$GODOT_CONFIG;config.mainPack = config.executable + ".pck";config.fileSizes[config.mainPack]=config.fileSizes[config.executable+".pck"];const previewMode=new URLSearchParams(location.search).get("preview"),endingPreview=previewMode==="ending"||previewMode==="flight";if(endingPreview){config.args=["--","--test-session","--visual-review","--no-opening","--show-finale","--ending-preview"];document.querySelector("h1").textContent="小光的归途 · 送别体验";document.querySelector(".panel p").textContent="从飞艇码头直接出发，陪小光回到星空。这是独立体验进度，不会改变你原来的旅程。";}if(previewMode==="flight"){config.args.push("--flight-preview");document.querySelector("h1").textContent="飞艇往返 · 独立测试";}let finishMobileCanvas = () => {};
+if(window.starworldMobile){
   const canvas=document.getElementById('canvas');
   config.canvasResizePolicy=0;
+  let warming = true;
   const fit=()=>{
     const w=window.innerWidth,h=window.innerHeight;
-    const scale=Math.min(1.35, 1280/Math.max(w,h), Math.sqrt(720000/Math.max(1,w*h)));
+    const scale=Math.min(1.35, 1280/Math.max(w,h), Math.sqrt((warming ? 160000 : 720000)/Math.max(1,w*h)));
     const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
     if(canvas.width!==width)canvas.width=width;
     if(canvas.height!==height)canvas.height=height;
   };
   fit();
+  finishMobileCanvas = () => { warming = false; fit(); };
   let resizeTimer;
   addEventListener('resize',()=>{ clearTimeout(resizeTimer);resizeTimer=setTimeout(fit,180); });
 }
 const engine=new Engine(config),start=document.getElementById('start'),progress=document.getElementById('progress'),message=document.getElementById('message');
 const detail = document.getElementById('load-detail');
+const phase = document.getElementById('load-phase'), retryBoot = document.getElementById('boot-retry');
+retryBoot.onclick = () => location.reload();
 window.starworldLoaderNotice = (text) => { message.textContent = text; detail.textContent = ''; };
 // v36: the download starts as the page opens (1 MB parts, kept in the browser cache, resumed
 // after a refresh, fastest mirror); "开始旅行" during it means "go in as soon as it is done"
@@ -141,10 +164,14 @@ start.onclick = async () => {
   startedEngine = true;
   const began = performance.now();
   detail.textContent = usingParts ? '' : '首次下载和布置场景可能需要几分钟，请保持此页面打开。';
-  showPreparation('正在准备游戏引擎…');
+  phase.textContent = '02 / 03 · 启动引擎';
+  showPreparation('正在启动游戏引擎…');
+  let lastStep = '', lastAdvance = performance.now();
   const clock = setInterval(() => {
     const seconds = Math.floor((performance.now() - began) / 1000);
-    detail.textContent = '已等待 ' + seconds + ' 秒。首次下载和布置场景可能需要几分钟。';
+    const slow = performance.now() - lastAdvance > 30000;
+    retryBoot.hidden = !slow;
+    detail.textContent = '本阶段已用时 ' + seconds + ' 秒。' + (slow ? '这一步比平时久，可以继续等，或重新进入。' : '请保持页面在前台。');
   }, 1000);
   try {
     await engine.startGame({onProgress(current, total) {
@@ -156,16 +183,24 @@ start.onclick = async () => {
         showPreparation('下载完成，正在启动引擎和布置场景…');
       }
     }});
-    showPreparation('正在布置小世界，首次进入会稍久一些…');
+    phase.textContent = '03 / 03 · 布置小岛';
+    lastAdvance = performance.now();
+    showPreparation('下载完成，正在布置小岛…');
     while (!window.starworldSceneReady) {
       const warm = window.starworldWarmup;
       if (warm) {
         progress.max = warm.total;
         progress.value = warm.stage;
-        message.textContent = (warm.label || '正在准备小镇画面') + ' · ' + warm.stage + ' / ' + warm.total;
+        const label = (warm.label || '正在准备小镇画面') + ' · ' + warm.stage + ' / ' + warm.total;
+        if (label !== lastStep) {
+          lastStep = label;
+          lastAdvance = performance.now();
+          message.textContent = label;
+        }
       }
       await new Promise(requestAnimationFrame);
     }
+    finishMobileCanvas();
     document.body.classList.add('ready');
     if (window.starworldMobile) {
       // Only story and map UI request optional art/font on mobile.

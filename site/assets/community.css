@@ -21,3 +21,20 @@
 .wechat-qr a{display:inline-block;background:#fff;border:1px solid #e2d6bc;border-radius:12px;line-height:0}
 .wechat-qr img{display:block;width:min(216px,100%);height:auto;border-radius:11px}
 .wechat-qr figcaption{max-width:34em;padding:.45rem 0 0}
+
+/* Shared controls for the introduction and the standalone trailer. */
+.trailer-options{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem 1rem;margin:.85rem 0}
+.trailer-size{display:flex;align-items:center;gap:.55rem;max-width:100%}
+.trailer-size label{white-space:nowrap}
+#trailer-quality{font:inherit;font-size:1rem;min-width:0;max-width:100%;padding:.38rem .6rem;border:1px solid #ae9262;border-radius:10px;color:#413849;background:#fff8ec}
+.trailer-options .trailer-hint{margin:0;font-size:.88rem;line-height:1.55}
+.gallery-motion{position:relative;background:#192543}
+.gallery-motion video{display:block;width:100%;aspect-ratio:16/9;background:#192543}
+.gallery-play{position:absolute;left:50%;bottom:11%;transform:translateX(-50%);border-radius:30px;padding:.45em 1em;background:#ffe0a0;color:#29263c;white-space:nowrap;text-decoration:none}
+@media(max-width:700px){
+ .trailer-options{align-items:flex-start;flex-direction:column}
+ .trailer-size{width:100%}
+ .trailer-size select{flex:0 1 auto}
+}
+.gallery-play[hidden]{display:none}
+.hero>picture{display:block;position:absolute;inset:0;z-index:-2}.hero>picture img{width:100%;height:100%;object-fit:cover;border-radius:0}.trailer-cover picture{display:block;width:100%;height:100%}.gallery-motion picture[hidden]{display:none}

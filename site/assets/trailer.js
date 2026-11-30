@@ -4,17 +4,20 @@ const trailer = document.getElementById('trailer-video');
 const trailerStatus = document.getElementById('trailer-status');
 const quality = document.getElementById('trailer-quality');
 const sources = {'360':'trailer/starworld_trailer_360.mp4','540':'trailer/starworld_trailer_540.mp4','1080':'trailer/starworld_trailer.mp4'};
+const direct = document.querySelector('a[data-trailer-direct]');
+const syncLink = () => { trailerStart.href = sources[quality.value]; if (direct) direct.href = trailerStart.href; };
 let started = false;
 let switchId = 0;
 // v36 (Claude): a phone on data saver or a slow connection starts with the light version
 const net = navigator.connection || {};
 if (net.saveData || /(^|-)(slow-2g|2g|3g)$/.test(net.effectiveType || '')) quality.value = '360';
+syncLink();
 let stalls = [];
 function changeQuality(resume) {
   const id = ++switchId;
   const at = trailer.currentTime || 0;
   trailer.src = sources[quality.value];
-  trailerStart.href = sources[quality.value];
+  syncLink();
   trailerStatus.textContent = '正在加载视频…';
   trailer.addEventListener('loadedmetadata', () => {
     if (id !== switchId) return;
@@ -25,7 +28,7 @@ function changeQuality(resume) {
   trailer.load();
 }
 quality.addEventListener('change', () => {
-  trailerStart.href = sources[quality.value];
+  syncLink();
   if (started) changeQuality(!trailer.paused);
 });
 trailerStart.addEventListener('click', event => {

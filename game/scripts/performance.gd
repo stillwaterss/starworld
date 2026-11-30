@@ -431,7 +431,14 @@ func prepare_web_props() -> void:
 	for flower in flowers:
 		flower.visible=true
 		flower.scale=Vector3.ONE
+	var mobile: bool = world._mobile_web() and not "--ending-preview" in OS.get_cmdline_user_args()
 	var points: Array[Vector3]=[cozy.GARDEN+Vector3(0,.4,1.7),Vector3(0,60,0)]
+	# On a phone, keep the garden's two lighting variants. Distant shots and
+	# hundreds of ending glyphs can wait until the actual chapter uses them.
+	var angles: Array[int] = [0,90,180,270]
+	if mobile:
+		points.resize(1)
+		angles.assign([0,270])
 	var stage:=0
 	var warm_materials: Array[Material]=[jets.material_override,flies.material_override,cozy._web_pour_material(),ripple_material]
 	var ending=world.content.ending
@@ -443,7 +450,7 @@ func prepare_web_props() -> void:
 	ending.layer.visible=true
 	warm_materials.append(ending.dream.material)
 	var words:={}
-	for lines in [ending.NARRATION_GROUND,ending.NARRATION_SHIP,ending.NARRATION_RELEASE,ending.NARRATION_DESCENT,ending.CREDITS,ending.NARRATION_LAST]:
+	for lines in ([] if mobile else [ending.NARRATION_GROUND,ending.NARRATION_SHIP,ending.NARRATION_RELEASE,ending.NARRATION_DESCENT,ending.CREDITS,ending.NARRATION_LAST]):
 		for line in lines:
 			var size: int={"art":40,"title":46,"xg":30,"small":19}.get(String(line[1]),29)
 			if not words.has(size):words[size]=PackedStringArray()
@@ -486,9 +493,9 @@ func prepare_web_props() -> void:
 			flies.multimesh.set_instance_transform(i,Transform3D(Basis.IDENTITY,at+Vector3(i*.16,1,0)))
 			flies.multimesh.set_instance_color(i,Color(1,.9,.6,.7))
 		for i in nodes.size():nodes[i].global_position=at+Vector3((i-2)*.35,.2,0);nodes[i].visible=true
-		for angle in [0,90,180,270]:
+		for angle in angles:
 			stage+=1
-			JavaScriptBridge.eval("window.starworldWarmup = "+JSON.stringify({"stage":stage,"total":points.size()*4,"label":"准备花朵、浇水和演出材质"}))
+			JavaScriptBridge.eval("window.starworldWarmup = "+JSON.stringify({"stage":stage,"total":points.size()*angles.size(),"label":"准备花朵、浇水和演出材质"}))
 			var eye: Vector3=at+Vector3(0,2.0,4.8).rotated(Vector3.UP,deg_to_rad(float(angle)))
 			warm_camera.look_at_from_position(eye,at)
 			warm_camera.current=true
@@ -503,45 +510,46 @@ func prepare_web_props() -> void:
 			if stage==1:type_samples.queue_free()
 	# The last flight reveals distant scenery without local lights, then the
 	# lighthouse beam. Prime those real-world light paths before handing over.
-	var star_row=ending.Cozy.StarRow.new(5)
-	var final_samples:=CanvasLayer.new()
-	final_samples.layer=15
-	world.add_child(final_samples)
-	final_samples.add_child(star_row)
-	star_row.modulate.a=.01
-	var lights: Array[Light3D]=[]
-	for lamp in world.find_children("*","Light3D",true,false):
-		if (lamp is OmniLight3D or lamp is SpotLight3D) and lamp.visible:
-			lights.append(lamp)
-			lamp.visible=false
-	var spotlight:=SpotLight3D.new()
-	spotlight.spot_range=400
-	spotlight.spot_angle=89
-	spotlight.light_energy=1.0
-	world.add_child(spotlight)
-	spotlight.look_at_from_position(Vector3(0,100,0),Vector3.ZERO,Vector3.FORWARD)
-	for mode in 2:
-		JavaScriptBridge.eval("window.starworldWarmup = "+JSON.stringify({"stage":mode+1,"total":2,"label":"飞艇与告别画面"}))
-		spotlight.visible=mode==1
-		for lamp in lights:lamp.visible=mode==1
-		warm_camera.look_at_from_position(Vector3(80,75,100),Vector3(0,5,0))
-		for i in 2:await RenderingServer.frame_post_draw
-	for lamp in lights:lamp.visible=true
-	spotlight.queue_free()
-	final_samples.queue_free()
-	if is_instance_valid(tower_beam):
-		JavaScriptBridge.eval("window.starworldWarmup = "+JSON.stringify({"stage":2,"total":2,"label":"准备灯塔演出"}))
-		var was_lit := tower_beam.visible
-		var originals: Array[Material] = []
-		for beacon: MeshInstance3D in props._beacons:
-			originals.append(beacon.material_override)
-			beacon.material_override = props.beacon_material
-		tower_beam.visible = true
-		var lamp := tower_beam.global_position
-		warm_camera.look_at_from_position(lamp + Vector3(-7, 4, 5), lamp)
-		for i in 2:await RenderingServer.frame_post_draw
-		tower_beam.visible = was_lit
-		for i in props._beacons.size():props._beacons[i].material_override = originals[i]
+	if not mobile:
+		var star_row=ending.Cozy.StarRow.new(5)
+		var final_samples:=CanvasLayer.new()
+		final_samples.layer=15
+		world.add_child(final_samples)
+		final_samples.add_child(star_row)
+		star_row.modulate.a=.01
+		var lights: Array[Light3D]=[]
+		for lamp in world.find_children("*","Light3D",true,false):
+			if (lamp is OmniLight3D or lamp is SpotLight3D) and lamp.visible:
+				lights.append(lamp)
+				lamp.visible=false
+		var spotlight:=SpotLight3D.new()
+		spotlight.spot_range=400
+		spotlight.spot_angle=89
+		spotlight.light_energy=1.0
+		world.add_child(spotlight)
+		spotlight.look_at_from_position(Vector3(0,100,0),Vector3.ZERO,Vector3.FORWARD)
+		for mode in 2:
+			JavaScriptBridge.eval("window.starworldWarmup = "+JSON.stringify({"stage":mode+1,"total":2,"label":"飞艇与告别画面"}))
+			spotlight.visible=mode==1
+			for lamp in lights:lamp.visible=mode==1
+			warm_camera.look_at_from_position(Vector3(80,75,100),Vector3(0,5,0))
+			for i in 2:await RenderingServer.frame_post_draw
+		for lamp in lights:lamp.visible=true
+		spotlight.queue_free()
+		final_samples.queue_free()
+		if is_instance_valid(tower_beam):
+			JavaScriptBridge.eval("window.starworldWarmup = "+JSON.stringify({"stage":2,"total":2,"label":"准备灯塔演出"}))
+			var was_lit := tower_beam.visible
+			var originals: Array[Material] = []
+			for beacon: MeshInstance3D in props._beacons:
+				originals.append(beacon.material_override)
+				beacon.material_override = props.beacon_material
+			tower_beam.visible = true
+			var lamp := tower_beam.global_position
+			warm_camera.look_at_from_position(lamp + Vector3(-7, 4, 5), lamp)
+			for i in 2:await RenderingServer.frame_post_draw
+			tower_beam.visible = was_lit
+			for i in props._beacons.size():props._beacons[i].material_override = originals[i]
 	for flower in flowers:
 		cozy.Flora.set_open(flower,0.0)
 		cozy.Flora.set_glow(flower,world.day_cycle.weights.z)
