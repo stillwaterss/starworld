@@ -8,6 +8,9 @@ var font: Font
 var root_control: Control
 var controls: Control
 var menu_panel: PanelContainer
+var menu_grid: GridContainer
+var menu_actions := false
+var menu_scroll: ScrollContainer
 var joy_base: Panel
 var joy_knob: Panel
 var joy_id := -1
@@ -185,7 +188,7 @@ func _layout() -> void:
 	joy_base.position = joy_center - Vector2(110, 110)
 	joy_knob.position = joy_center - Vector2(46, 46)
 	menu_panel.pivot_offset = menu_panel.size * .5
-	menu_panel.scale = Vector2.ONE * (1.38 if _last_size.y > _last_size.x else 1.0)
+	menu_panel.scale = Vector2.ONE * minf(1.0, (_last_size.x - 32.0) / maxf(menu_panel.size.x, 680.0))
 
 func _context_actions() -> void:
 	var tracked: Dictionary = world.content.director.tracked()
@@ -200,7 +203,7 @@ func _context_actions() -> void:
 				if key in ["R", "U", "K", "C", "T", "X", "L", "V", "F", "G", "O"]:
 					var code := key.unicode_at(0)
 					if not _hint_keys.has(code):_hint_keys.append(code)
-	var keys := _hint_keys
+	var keys := _hint_keys.duplicate()
 	if keys.is_empty():
 		var activity = world.activities
 		if activity.near(activity.GARDEN, 4.0):keys = [KEY_R, KEY_U]
@@ -217,8 +220,8 @@ func _context_actions() -> void:
 func _build_menu() -> void:
 	menu_panel = PanelContainer.new()
 	menu_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	menu_panel.offset_left = -390
-	menu_panel.offset_right = 390
+	menu_panel.offset_left = -340
+	menu_panel.offset_right = 340
 	menu_panel.offset_top = -252
 	menu_panel.offset_bottom = 252
 	menu_panel.add_theme_stylebox_override("panel", _box(Color(0.045, 0.07, 0.15, 0.97), GOLD, 28))
@@ -235,31 +238,55 @@ func _build_menu() -> void:
 	title.add_theme_font_size_override("font_size", 30)
 	title.add_theme_color_override("font_color", CREAM)
 	content.add_child(title)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	content.add_child(grid)
-	var actions := [
-		["故事", KEY_P], ["地图", KEY_N], ["设置", KEY_Y], ["帮助", KEY_H],
-		["换天色", KEY_T], ["种花", KEY_R], ["浇水", KEY_U], ["风铃", KEY_X],
-		["愿望灯", KEY_L], ["打水漂", KEY_K], ["萤火虫", KEY_V], ["坐下", KEY_C],
-		["手灯", KEY_F], ["摄影", KEY_O], ["音乐", KEY_M], ["招手", KEY_G],
-		["快速存档", KEY_F5], ["载入存档", KEY_F9], ["回到首页", KEY_B], ["星岛手记", KEY_J], ["路线指引", KEY_Q]
-	]
-	for action in actions:
-		var button := _button(action[0], Vector2(174, 57), 25)
-		button.pressed.connect(func():
-			_tap_key(action[1])
-			_close_menu()
-		)
-		grid.add_child(button)
-	var close := _button("继续旅行", Vector2(240, 66), 23)
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 18)
+	content.add_child(tabs)
+	for tab in [["旅行", false], ["小动作", true]]:
+		var button := _button(tab[0], Vector2(230, 64), 30)
+		button.pressed.connect(func():menu_actions = tab[1]; _fill_menu())
+		tabs.add_child(button)
+	menu_scroll = ScrollContainer.new()
+	menu_scroll.custom_minimum_size = Vector2(620, 248)
+	menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(menu_scroll)
+	menu_grid = GridContainer.new()
+	menu_grid.columns = 3
+	menu_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	menu_grid.add_theme_constant_override("h_separation", 12)
+	menu_grid.add_theme_constant_override("v_separation", 12)
+	menu_scroll.add_child(menu_grid)
+	var close := _button("继续旅行", Vector2(300, 70), 30)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(_close_menu)
 	content.add_child(close)
+	_fill_menu()
+
+func _fill_menu() -> void:
+	for child in menu_grid.get_children():
+		menu_grid.remove_child(child)
+		child.queue_free()
+	var actions := [
+		["快速存档", KEY_F5], ["载入存档", KEY_F9], ["回到首页", KEY_B],
+		["故事", KEY_P], ["地图", KEY_N], ["星岛手记", KEY_J],
+		["换天色", KEY_T], ["设置", KEY_Y], ["帮助", KEY_H]]
+	if menu_actions:
+		actions = [
+			["种花", KEY_R], ["浇水", KEY_U], ["坐下 / 起身", KEY_C],
+			["风铃", KEY_X], ["愿望灯", KEY_L], ["打水漂", KEY_K],
+			["萤火虫", KEY_V], ["手灯", KEY_F], ["摄影", KEY_O],
+			["音乐", KEY_M], ["招手", KEY_G], ["路线指引", KEY_Q]]
+	for action in actions:
+		var button := _button(action[0], Vector2(194, 68), 29)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(func():_tap_key(action[1]); _close_menu())
+		menu_grid.add_child(button)
+	menu_scroll.scroll_vertical = 0
 
 func _show_menu() -> void:
+	menu_actions = false
+	_fill_menu()
 	menu_panel.visible = true
 	controls.visible = false
 	_reset_touch()

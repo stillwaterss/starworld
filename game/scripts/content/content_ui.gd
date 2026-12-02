@@ -195,6 +195,7 @@ func _boot_card() -> void:
 	box.add_theme_constant_override("separation", 14)
 	veil.add_child(box)
 	var logo := _logo(Vector2(560, 280))
+	mobile_logo = logo
 	if logo:box.add_child(logo)
 	else:
 		var title := _label("星星人的小世界", 40, ACCENT)
@@ -241,6 +242,7 @@ func _logo(size: Vector2) -> TextureRect:
 
 ## The home screen: the painted island behind the title card, the logo above it.
 var title_backdrop: Control
+var mobile_logo: TextureRect
 
 func _build_title_backdrop() -> void:
 	title_backdrop = Control.new()
@@ -252,6 +254,7 @@ func _build_title_backdrop() -> void:
 	var picture := _art("home_key_visual.jpg")
 	if picture:title_backdrop.add_child(picture)
 	var logo := _logo(Vector2(560, 280))
+	mobile_logo = logo
 	if logo:
 		# in the middle of the screen, the card right under it
 		logo.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -794,6 +797,8 @@ func _show_title_menu() -> void:
 		[["改名", _rename_from_title, false], ["读取存档", _show_slots, false]],
 		tools,
 	]
+	if _touch_mode():
+		rows = [first, rows[1], rows[2], tools.slice(0, 2), tools.slice(2)]
 	for row_spec in rows:
 		if row_spec.is_empty():continue
 		var row := HBoxContainer.new()
@@ -801,7 +806,8 @@ func _show_title_menu() -> void:
 		row.add_theme_constant_override("separation", 12)
 		title_menu.add_child(row)
 		for spec in row_spec:
-			var b := Cozy.button(spec[0], spec[1], spec[2], 22 if spec[2] else 19)
+			var b := Cozy.button(spec[0], spec[1], spec[2], (28 if _touch_mode() else (22 if spec[2] else 19)))
+			if _touch_mode():b.custom_minimum_size = Vector2(205, 64)
 			if spec[0] == "新游戏":title_new_button = b
 			if row_spec.size() == 1:b.custom_minimum_size.x = 320
 			elif row_spec == first:b.custom_minimum_size.x = 190
@@ -1740,6 +1746,17 @@ func _process(delta: float) -> void:
 	if title_card.visible:
 		title_card.pivot_offset = Vector2(title_card.size.x / 2.0, 0)
 		title_card.scale = Vector2.ONE * minf(1.0, root.size.y * .5 / maxf(1.0, title_card.size.y))
+		if _touch_mode():
+			var portrait: bool = root.size.y > root.size.x
+			var fit := minf((root.size.x - 40.0) / title_card.size.x, (root.size.y * .66) / title_card.size.y)
+			title_card.pivot_offset = Vector2.ZERO
+			title_card.scale = Vector2.ONE * minf(fit, 1.16 if portrait else 1.0)
+			title_card.position = Vector2((root.size.x - title_card.size.x * title_card.scale.x) / 2.0, root.size.y * (.38 if portrait else .30))
+			if is_instance_valid(mobile_logo):
+				mobile_logo.custom_minimum_size = Vector2.ZERO
+				mobile_logo.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+				mobile_logo.position = Vector2(root.size.x * .12, root.size.y * (.20 if portrait else .01))
+				mobile_logo.size = Vector2(root.size.x * .76, root.size.y * .22)
 	var world: Node3D = content.world
 	var idle: bool = world.interactions.mode == "idle"
 	var cozy = world.get("activities")

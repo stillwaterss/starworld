@@ -38,6 +38,8 @@ static func from_blender(x: float, y: float, z := 0.0) -> Vector3:
 
 
 func _ready() -> void:
+	_mobile_layout()
+	get_viewport().size_changed.connect(_mobile_layout)
 	_web_boot_mark("scene_start")
 	_setup_input()
 	_setup_environment()
@@ -103,6 +105,13 @@ func _ready() -> void:
 	if autotest:
 		_autotest()
 
+
+func _mobile_layout() -> void:
+	if not _mobile_web():return
+	var window := get_window()
+	var portrait: bool = window.size.y > window.size.x
+	var base := Vector2i(720, 1280) if portrait else Vector2i(1280, 720)
+	if window.content_scale_size != base:window.content_scale_size = base
 
 func _process(_delta: float) -> void:
 	if fps_label.visible:fps_label.text = "FPS %d" % Engine.get_frames_per_second()

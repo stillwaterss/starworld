@@ -146,15 +146,15 @@ func _build_ui() -> void:
 	xiaoguang_card.shadow_size=14
 	root_ui.add_child(dialogue_panel)
 	dialogue_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	dialogue_panel.offset_left=-320
-	dialogue_panel.offset_right=320
+	dialogue_panel.offset_left=-440 if TouchMode.touch() else -320
+	dialogue_panel.offset_right=440 if TouchMode.touch() else 320
 	dialogue_panel.offset_top=-176
 	dialogue_panel.offset_bottom=-24
 	dialogue_panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
 	var box:=VBoxContainer.new()
 	box.add_theme_constant_override("separation",8)
 	dialogue_panel.add_child(box)
-	dialogue_title=_label("",19)
+	dialogue_title=_label("",27 if TouchMode.touch() else 19)
 	dialogue_title.add_theme_color_override("font_color",Color("ffd27d"))
 	# clue words stand out (bold, warm gold): see content/keywords.gd
 	dialogue_body=RichTextLabel.new()
@@ -162,7 +162,7 @@ func _build_ui() -> void:
 	dialogue_body.fit_content=true
 	dialogue_body.scroll_active=false
 	dialogue_body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	dialogue_body.custom_minimum_size=Vector2(590,52)
+	dialogue_body.custom_minimum_size=Vector2(590,74 if TouchMode.touch() else 52)
 	dialogue_body.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	_body_font=preload("res://assets/fonts/LXGWWenKai-Regular.ttf")
 	_body_bold=FontVariation.new();_body_bold.set("base_font",preload("res://assets/fonts/LXGWWenKai-Regular.ttf"));_body_bold.set("variation_embolden",.8)
@@ -173,12 +173,12 @@ func _build_ui() -> void:
 	buttons.add_theme_constant_override("separation",10)
 	box.add_child(buttons)
 	dialogue_skip=_button("跳过",skip_dialogue)
-	dialogue_skip.custom_minimum_size=Vector2(90,36)
-	dialogue_skip.add_theme_font_size_override("font_size",15)
+	dialogue_skip.custom_minimum_size=Vector2(140,62) if TouchMode.touch() else Vector2(90,36)
+	dialogue_skip.add_theme_font_size_override("font_size",26 if TouchMode.touch() else 15)
 	buttons.add_child(dialogue_skip)
 	dialogue_next=_button("继续  E",next_dialogue)
-	dialogue_next.custom_minimum_size=Vector2(150,36)
-	dialogue_next.add_theme_font_size_override("font_size",16)
+	dialogue_next.custom_minimum_size=Vector2(180,62) if TouchMode.touch() else Vector2(150,36)
+	dialogue_next.add_theme_font_size_override("font_size",26 if TouchMode.touch() else 16)
 	buttons.add_child(dialogue_next)
 	dialogue_panel.visible=false
 	scope_ui=Control.new()
@@ -271,6 +271,10 @@ func _build_ui() -> void:
 	journal_panel.visible=false
 
 func _process(_delta: float) -> void:
+	if TouchMode.touch():
+		var half := minf(440.0, root_ui.size.x * .5 - 24.0)
+		dialogue_panel.offset_left = -half
+		dialogue_panel.offset_right = half
 	if mode=="scope":
 		_update_candidate()
 		zoom_label.text="倍率  %.1f×"%(62.0/scope_camera.fov)
@@ -501,7 +505,7 @@ func _show_line(index: int) -> void:
 				_hand_bold.variation_embolden=.9
 			dialogue_body.add_theme_font_override("normal_font",_hand_font)
 			dialogue_body.add_theme_font_override("bold_font",_hand_bold)
-		for key in ["normal_font_size","bold_font_size"]:dialogue_body.add_theme_font_size_override(key,22)
+		for key in ["normal_font_size","bold_font_size"]:dialogue_body.add_theme_font_size_override(key,28 if TouchMode.touch() else 22)
 		dialogue_body.add_theme_color_override("default_color",Color("e6efff"))
 		dialogue_body.text=Keywords.mark(line,"#fff0a0")
 		_type_line()
@@ -512,7 +516,7 @@ func _show_line(index: int) -> void:
 		dialogue_title.add_theme_color_override("font_color",Color("ffd27d"))
 		dialogue_body.add_theme_font_override("normal_font",_body_font)
 		dialogue_body.add_theme_font_override("bold_font",_body_bold)
-		for key in ["normal_font_size","bold_font_size"]:dialogue_body.add_theme_font_size_override(key,19)
+		for key in ["normal_font_size","bold_font_size"]:dialogue_body.add_theme_font_size_override(key,28 if TouchMode.touch() else 19)
 		dialogue_body.add_theme_color_override("default_color",Color("eee3cf"))
 	dialogue_body.text=Keywords.mark(line)
 	_type_line()
