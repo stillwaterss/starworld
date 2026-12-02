@@ -275,6 +275,7 @@ func _process(_delta: float) -> void:
 		var half := minf(440.0, root_ui.size.x * .5 - 24.0)
 		dialogue_panel.offset_left = -half
 		dialogue_panel.offset_right = half
+		dialogue_next.text = dialogue_next.text.trim_suffix("  E")
 	if mode=="scope":
 		_update_candidate()
 		zoom_label.text="倍率  %.1f×"%(62.0/scope_camera.fov)
