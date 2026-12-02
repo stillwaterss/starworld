@@ -453,7 +453,7 @@ static func touch() -> bool:
 
 static func words(text: String) -> String:
 	if text == "" or not touch():return text
-	for pair in [["按住 Shift", "点“奔跑”"], ["按空格", "点“跳跃”"], ["滚轮变焦", "点＋或－变焦"]]:
+	for pair in [["按住 Shift", "把摇杆推到底"], ["按空格", "点“跳跃”"], ["滚轮变焦", "点＋或－变焦"]]:
 		text = text.replace(pair[0], pair[1])
 	if _press_word == null:
 		_press_word = RegEx.new()
@@ -468,7 +468,7 @@ static func words(text: String) -> String:
 		_key_word = RegEx.new()
 		_key_word.compile("(^|· )[A-Z] +")
 	var plain := _key_word.sub(text, "$1", true)
-	if plain != text:plain += "（在菜单里）"
+	if plain != text:plain += "（靠近后点右侧按钮）"
 	return plain.replace("地图 N", "地图").replace("（E）", "（点互动）")
 
 var _last_size := Vector2.ZERO
