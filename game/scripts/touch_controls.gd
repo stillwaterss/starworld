@@ -274,10 +274,10 @@ func _unhandled_input(event: InputEvent) -> void :
 	if _photo():
 		if look_finger < 0: look_finger = event.index
 		return
-	if not _free(): return
 	if panel.visible:
 		panel.visible = false
 		return
+	if not _free(): return
 	if event.position.x < pad.size.x * 0.45:
 		if stick_finger < 0:
 			stick_finger = event.index

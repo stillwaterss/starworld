@@ -48,5 +48,11 @@ func run() -> void:
 	touch.press(KEY_O)
 	await frames(8)
 	assert(not w.activities.photo,"Photo did not close")
+	touch.panel.show()
+	var outside := InputEventScreenTouch.new()
+	outside.pressed = true
+	outside.position = Vector2(640,360)
+	touch._unhandled_input(outside)
+	assert(not touch.panel.visible,"Touch outside did not dismiss more menu")
 	print("APK_ACTIONS_PASS plant water photo")
 	quit()
