@@ -68,8 +68,26 @@ const fs=require('node:fs');
   await page.waitForFunction(()=>window.starworldUi.buttons.some(x=>x.text==='小满'),{},{timeout:20000});
   // Reset diagnostics only, so later checks cannot reuse pre-reload sound evidence.
   await page.evaluate(()=>{window.starworldAudioPeak=0;window.starworldMusicPeakDb=-200;});
+  // Capture the real audio starts instead of racing a two-second playback-position
+  // window. A slow software-rendered frame can publish the opening UI after that
+  // window has already elapsed, although the browser audio correctly restarted.
+  await page.evaluate(()=>{
+   window.starworldOpeningAudioStarts=[];
+   window.starworldOpeningAudioOriginal=AudioBufferSourceNode.prototype.start;
+   const original=window.starworldOpeningAudioOriginal;
+   const lengths=window.starworldAudioStatus.musicLengths;
+   AudioBufferSourceNode.prototype.start=function(...args){
+    const result=Reflect.apply(original,this,args);
+    if(this.loop && this.buffer && lengths.some(n=>Math.abs(n-this.buffer.duration)<.25)){
+     window.starworldOpeningAudioStarts.push({duration:this.buffer.duration,offset:args[1]??0});
+    }
+    return result;
+   };
+  });
   await clickControl('出发吧',true);
-  await page.waitForFunction(()=>window.starworldUi?.opening && window.starworldAudioStatus?.musicPositions[2]<2.5,{},{timeout:30000});
+  await page.waitForFunction(()=>window.starworldUi?.opening && window.starworldAudioStatus?.gains[2]>.99 && window.starworldOpeningAudioStarts.length>=3 && window.starworldOpeningAudioStarts.every(s=>Math.abs(s.offset)<.001),{},{timeout:30000});
+  fs.writeFileSync('browser-evidence/opening-audio.json',JSON.stringify(await page.evaluate(()=>window.starworldOpeningAudioStarts),null,2));
+  await page.evaluate(()=>{AudioBufferSourceNode.prototype.start=window.starworldOpeningAudioOriginal;});
   await page.waitForFunction(()=>window.starworldUi.title===false,{},{timeout:30000});
   // Wait for the actual skip affordance. A Space loop could also dismiss the
   // following chapter page before its real Start button is inspected.
