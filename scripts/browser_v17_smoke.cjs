@@ -9,6 +9,13 @@ const fs=require('node:fs');
  page.on('console',m=>{logs.push(m.type()+': '+m.text());if(/(?:^|\s)ERROR:/.test(m.text()))errors.push(m.text());});
  page.on('pageerror',e=>errors.push(e.message));
  async function clickControl(label,titleOnly=false){
+  // A newly rebuilt title menu may still report the previous half-second
+  // diagnostic sample. Wait for that menu's live controls before mapping a click.
+  await page.waitForFunction(({label,titleOnly})=>{
+   const u=window.starworldUi;
+   return !!u && (titleOnly?u.buttons:u.controls).some(x=>x.text===label||x.text.startsWith(label+'  →'));
+  },{label,titleOnly},{timeout:20000});
+  await page.waitForTimeout(650);
   const ui=await page.evaluate(()=>window.starworldUi);
   const item=(titleOnly?ui.buttons:ui.controls).find(x=>x.text===label || x.text.startsWith(label+'  →'));
   if(!item)throw Error('Visible game button missing: '+label);
