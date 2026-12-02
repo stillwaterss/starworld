@@ -15,7 +15,12 @@ const fs=require('node:fs');
    const u=window.starworldUi;
    return !!u && (titleOnly?u.buttons:u.controls).some(x=>x.text===label||x.text.startsWith(label+'  →'));
   },{label,titleOnly},{timeout:20000});
-  await page.waitForTimeout(650);
+  // Wait for two actual game reports: layout may finish after the report which
+  // first exposes a rebuilt button. Wall-clock sleep can expire between frames.
+  for(let sample=0;sample<2;sample++){
+   await page.evaluate(()=>{window.starworldSmokeUiSample=window.starworldUi;});
+   await page.waitForFunction(()=>window.starworldUi!==window.starworldSmokeUiSample,null,{timeout:20000});
+  }
   const ui=await page.evaluate(()=>window.starworldUi);
   if(await page.evaluate(()=>window.starworldMobile || window.starworldTouch != null))throw Error('Desktop entered phone controls');
   const item=(titleOnly?ui.buttons:ui.controls).find(x=>x.text===label || x.text.startsWith(label+'  →'));
@@ -78,7 +83,8 @@ const fs=require('node:fs');
    const lengths=window.starworldAudioStatus.musicLengths;
    AudioBufferSourceNode.prototype.start=function(...args){
     const result=Reflect.apply(original,this,args);
-    if(this.loop && this.buffer && lengths.some(n=>Math.abs(n-this.buffer.duration)<.25)){
+    // Godot loops samples in its ended handler; Source.loop itself stays false.
+    if(this.buffer && lengths.some(n=>Math.abs(n-this.buffer.duration)<.25)){
      window.starworldOpeningAudioStarts.push({duration:this.buffer.duration,offset:args[1]??0});
     }
     return result;
@@ -164,7 +170,8 @@ const fs=require('node:fs');
   const ui=await page.evaluate(()=>window.starworldUi).catch(()=>null);
   const musicPeakDb=await page.evaluate(()=>window.starworldMusicPeakDb).catch(()=>null);
   const preparation=await page.evaluate(()=>({sceneReady:window.starworldSceneReady,warmup:window.starworldWarmup})).catch(()=>null);
-  fs.writeFileSync('browser-evidence/diagnostics.json',JSON.stringify({diagnostics,ui,musicPeakDb,preparation},null,2));
+  const openingAudioStarts=await page.evaluate(()=>window.starworldOpeningAudioStarts).catch(()=>null);
+  fs.writeFileSync('browser-evidence/diagnostics.json',JSON.stringify({diagnostics,ui,musicPeakDb,preparation,openingAudioStarts},null,2));
   fs.writeFileSync('browser-evidence/console.log',logs.join('\n'));
   await page.screenshot({path:'browser-evidence/final.png'}).catch(()=>{});await browser.close();
  }
