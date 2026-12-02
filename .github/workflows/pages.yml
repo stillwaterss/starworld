@@ -43,6 +43,8 @@ jobs:
           test -s game/data/content/walk_grid_web.bin
           timeout 90 Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path game --script tools/check_story_feedback.gd -- --test-session --visual-review | tee /tmp/story-feedback.log
           grep -q FEEDBACK_STORY_PASS /tmp/story-feedback.log
+          timeout 90 Godot_v4.7.2-stable_linux.x86_64 --headless --fixed-fps 60 --path game --script tools/check_apk_actions.gd -- --test-session --touch-preview | tee /tmp/apk-actions.log
+          grep -q APK_ACTIONS_PASS /tmp/apk-actions.log
           Godot_v4.7.2-stable_linux.x86_64 --headless --path game --export-release Web ../site/play/index.html 2>&1 | tee /tmp/export.log
           Godot_v4.7.2-stable_linux.x86_64 --headless --path game --export-pack WebLate ../site/play/late.pck 2>&1 | tee /tmp/export_late.log
           test -s site/play/late.pck

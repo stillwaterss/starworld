@@ -258,6 +258,7 @@ func _input(event: InputEvent) -> void :
 			_apply_stick()
 			get_viewport().set_input_as_handled()
 		elif event.index == look_finger and _photo():
+			if world.activities.studio.glide:world.activities.studio.glide.kill()
 			var lens: Camera3D = world.activities.photo_camera
 			lens.rotation.y -= event.relative.x * LOOK_SPEED * 0.6
 			lens.rotation.x = clampf(lens.rotation.x - event.relative.y * LOOK_SPEED * 0.6, -1.2, 0.6)
