@@ -1,41 +1,442 @@
 extends CanvasLayer
+# Phone controls recovered from the user-provided Android 1.0.42 APK.
+# Web changes are gated by the single play-device.js decision.
 
-const CREAM := Color("fff4dc")
-const GOLD := Color("e2bd78")
+const STICK_RADIUS := 78.0
+const LOOK_SPEED: = 0.0052
+const LETTERS: = "letters"
 
-var world
-var font: Font
-var root_control: Control
-var controls: Control
-var menu_panel: PanelContainer
-var menu_grid: GridContainer
-var menu_actions := false
-var menu_scroll: ScrollContainer
-var joy_base: Panel
-var joy_knob: Panel
-var joy_id := -1
-var look_id := -1
-var joy_center := Vector2.ZERO
-var run_button: Button
-var _js_clock := 0.0
-var _playable := false
-var _seated := false
-var _last_size := Vector2.ZERO
-var _context_key := 0
-var _second_key := 0
-var _hint_clock := 0.0
-var _last_hint := ""
-var _hint_keys: Array[int] = []
-var _button_fingers := {}
-var _button_callbacks := {}
-var jump_button: Button
-var interact_button: Button
-var context_button: Button
-var second_button: Button
-var more_button: Button
-var seat_button: Button
-var seat_sky_button: Button
-const ACTIONS := {"R": "种花", "U": "浇水", "K": "打水漂", "C": "坐下", "T": "换天色", "X": "风铃", "L": "愿望灯", "V": "萤火虫", "F": "手灯", "G": "招手", "O": "摄影", "J": "手记", "Q": "指引", "N": "地图", "H": "帮助", "P": "故事", "Y": "设置", "M": "音乐", "E": "互动"}
+var world: Node3D
+var content
+var pad: Control
+var panel: PanelContainer
+var stick_finger: = -1
+var stick_origin: = Vector2.ZERO
+var stick_at: = Vector2.ZERO
+var look_finger: = -1
+var buttons: Array = []
+var held: = {}
+var _sent: Array = []
+var _running: = false
+var _focus: = ""
+
+func _ready() -> void :
+	if not touch():
+		set_process(false)
+		set_process_input(false)
+		set_process_unhandled_input(false)
+		return
+	content = world.content
+	name = "TouchControls"
+	layer = 30
+	pad = Control.new()
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.draw.connect(_draw_pad)
+	add_child(pad)
+	_build_panel()
+
+func _button(id: String, label: String, key: int) -> Dictionary:
+	return {"id": id, "label": label, "key": key, "at": Vector2.ZERO, "radius": 0.0, "show": false}
+
+const ACTIONS: = {"R": ["plant", "种花", KEY_R], "U": ["water", "浇水", KEY_U], "C": ["sit", "坐下", KEY_C], "T": ["sky", "换天色", KEY_T], "X": ["chime", "风铃", KEY_X], "L": ["wish", "愿望灯", KEY_L], "K": ["stone", "打水漂", KEY_K], "V": ["flies", "萤火虫", KEY_V], "O": ["photo", "拍照", KEY_O], "F": ["lamp", "手灯", KEY_F], "G": ["wave", "招手", KEY_G]}
+
+func _action(letter: String) -> Dictionary:
+	var a: Array = ACTIONS[letter]
+	var b: = _button(a[0], a[1], a[2])
+	b["letter"] = letter
+	return b
+
+func _place_actions() -> Array:
+	var cozy = world.get("activities")
+	var letters: Array[String] = []
+	if cozy:
+		if cozy.near(cozy.CHAIR, 3.6): letters.append_array(["C", "T"])
+		if cozy.near(cozy.GARDEN, 4.0):
+			if int(cozy.progress.flowers) < 3: letters.append("R")
+			if not cozy.flowers.is_empty() and not cozy.progress.watered: letters.append("U")
+		if cozy.near(cozy.WATER, 4.8): letters.append("K")
+		if cozy.near(cozy.TREE, 4.0): letters.append_array(["X", "L"])
+		for npc in world.interactions.npcs:
+			if world.player.position.distance_to(npc.position) < 6.0:
+				letters.append("G")
+				break
+		if content.registry.has("firefly_spring") and world.player.global_position.distance_to(content.registry.position_of("firefly_spring")) < 6.0 and world.day_cycle.weights.y + world.day_cycle.weights.z >= 0.5: letters.append("V")
+	var tracked: Dictionary = content.director.tracked()
+
+	var story: bool = content.state.data.mode == "story" and not content.director.main_done()
+	if story: letters.clear()
+
+	if not tracked.is_empty() and story and not step_here(): tracked = {}
+	if not tracked.is_empty():
+
+		var asks: = String(tracked.get("title", "")) + String(tracked.get("hint", ""))
+		for word in ["傍晚", "夜里", "夜晚", "天黑", "白天", "晴日", "天色"]:
+
+			if word in asks and not "自己" in String(tracked.get("hint", "")):
+				letters.push_front("T")
+				break
+		var hint: = " " + String(tracked.get("hint", "")) + " "
+		for letter in ACTIONS:
+			var at: = hint.find(letter)
+			while at >= 0:
+				if not _is_latin(hint[at - 1]) and not _is_latin(hint[at + 1]):
+					letters.append(letter)
+					break
+				at = hint.find(letter, at + 1)
+	var out: Array = []
+	var seen: = {}
+	for letter in letters:
+		if seen.has(letter): continue
+		seen[letter] = true
+		out.append(_action(letter))
+	return out.slice(0, 4)
+
+func _e_words() -> String:
+	if String(content.examine_target) != "":
+		return String(content.examines.prompt(content.examine_entry)).trim_prefix("E").strip_edges()
+	var talk_to: = String(world.interactions.active_target)
+	if talk_to == "scope": return "用望远镜看星星"
+	if talk_to != "":
+		var line: = String(world.interactions.prompt.text)
+		return "和" + line.get_slice("·", 1).strip_edges() + "交谈" if "·" in line else "交谈"
+	return ""
+
+func step_here() -> bool:
+	return _on_goal(world.player.global_position, String(content.guide.target))
+
+func _wanted_sky(cond) -> String:
+	if cond is Dictionary:
+		if cond.has("sky"): return String(cond.sky)
+		for v in cond.values():
+			var got: = _wanted_sky(v)
+			if got != "": return got
+	elif cond is Array:
+		for v in cond:
+			var got: = _wanted_sky(v)
+			if got != "": return got
+	return ""
+
+func _part_done(id: String) -> bool:
+	if id == "sky":
+		var want: = _wanted_sky(content.director.tracked().get("done", {}))
+		return want != "" and content.events.sky_name() == want
+	if id == "sit": return world.scene_actions.seat_state == "seated"
+	return false
+
+func _asked_at(b: Dictionary, hint: String) -> int:
+	var at: = hint.find(String(b.label))
+	var letter: = String(b.get("letter", ""))
+	if letter != "":
+		var k: = hint.find(letter)
+		while k >= 0:
+			if not _is_latin(hint[k - 1]) and not _is_latin(hint[k + 1]):
+				at = k if at < 0 else mini(at, k)
+				break
+			k = hint.find(letter, k + 1)
+	return at
+
+func _on_goal(at: Vector3, goal: String) -> bool:
+	if goal == "": return true
+	if not goal.begins_with("npc:") and not content.registry.has(goal.trim_prefix("loc:")): return true
+	return at.distance_to(content.registry.target_position(goal)) < content.registry.target_radius(goal) + 1.6
+
+func _is_latin(c: String) -> bool:
+	return (c >= "A" and c <= "Z") or (c >= "a" and c <= "z")
+
+func _layout() -> void :
+	var size: Vector2 = pad.size
+	var talk = world.interactions
+	var ui = content.ui
+	var scene = world.scene_actions
+	var cozy = world.get("activities")
+	var perf = world.get("performance")
+	var mode: String = talk.mode
+	var performing: bool = perf != null and perf.busy
+	var ending: bool = content.ending != null and content.ending.playing
+	var page: bool = ui.title_card.visible or ui.showing_card() or (content.opening != null and content.opening.playing) or _finale_open()
+	var seated: bool = scene.seat_state == "seated"
+	var photo: bool = cozy != null and cozy.photo
+	var list: Array = []
+	if page or panel.visible or ui._menu_open:
+		pass
+	elif photo:
+		var next_filter: int = KEY_1 + (int(cozy.studio.filter) + 1) % 3
+		list = [_button("shoot", "拍照", KEY_ENTER), _button("leave", "退出", KEY_O), _button("frame", "换取景", KEY_TAB), _button("filter", "滤镜", next_filter), _button("grid", "九宫格", KEY_G), _button("zoom_in", "拉近", -1), _button("zoom_out", "拉远", -2)]
+	elif seated:
+		list = [_button("sky", "换天色", KEY_T), _button("rise", "起身", KEY_C), _button("right", "右看", KEY_RIGHT), _button("left", "左看", KEY_LEFT), _button("photo", "拍照", KEY_O)]
+	elif mode == "scope":
+		list = [_button("leave_scope", "退出", KEY_ESCAPE), _button("zoom_in", "放大", -1), _button("zoom_out", "缩小", -2)]
+	elif performing or ending:
+		list = [_button("hurry", "继续", KEY_E)]
+	elif ui.open_panel == "note":
+		list = [_button("next", "下一页", KEY_E)]
+	elif mode == "idle" and ui.open_panel == "" and not world.player.controls_locked:
+		list = [_button("e", "互动", KEY_E), _button("jump", "跳跃", KEY_SPACE)]
+		list.append_array(_place_actions())
+
+	_focus = ""
+	if mode == "idle" and not page and not photo and not seated and not performing:
+
+		var goal: String = content.guide.target
+		var talk_to: String = String(world.interactions.active_target)
+
+		var tracked: Dictionary = content.director.tracked()
+		var hint: = " " + String(tracked.get("title", "")) + String(tracked.get("hint", "")) + " "
+		var best: = 1 << 20
+		for b in list:
+			if b.id in ["e", "jump"] or _part_done(String(b.id)): continue
+			var at: = _asked_at(b, hint)
+			if at < 0 and b.id == "sky": at = 1 << 19
+			if at >= 0 and at < best:
+				best = at
+				_focus = String(b.id)
+		if _focus != "": pass
+		elif String(content.examine_target) != "" and _on_goal(content.examines.position_of(content.examine_entry), goal): _focus = "e"
+		elif talk_to != "" and talk_to != "scope" and goal == "npc:" + talk_to: _focus = "e"
+	elif seated and not page and content.state.data.mode == "story" and not content.director.main_done():
+
+		var want: = _wanted_sky(content.director.tracked().get("done", {}))
+		if want != "" and not _part_done("sky"): _focus = "sky"
+		elif not step_here() or String(content.guide.target).begins_with("npc:"): _focus = "rise"
+	var spots: = [Vector2(-84, -84), Vector2(-216, -68), Vector2(-84, -216), Vector2(-216, -196), Vector2(-344, -68), Vector2(-344, -196), Vector2(-472, -68)]
+	for i in list.size():
+		var b: Dictionary = list[i]
+		var slot: Vector2 = spots[i]
+		if size.x < 900.0 and i >= 4:slot = Vector2(-84.0 - (i - 4) * 132.0, -348.0)
+		b.at = size + slot
+		b.radius = 64.0 if i == 0 else 54.0
+		b.show = true
+	buttons = list
+
+func _photo() -> bool:
+	var cozy = world.get("activities")
+	return cozy != null and cozy.photo
+
+func _finale_open() -> bool:
+	var ending = content.ending
+	return ending != null and is_instance_valid(ending.finale_panel) and ending.finale_panel.is_visible_in_tree()
+
+func _free() -> bool:
+	var player: CharacterBody3D = world.player
+	return not panel.visible and not content.ui._menu_open and not player.controls_locked and world.interactions.mode == "idle" and content.ui.open_panel == "" and not content.ui.title_card.visible
+
+func _process(_delta: float) -> void :
+	for key in _sent: _key(key, false)
+	_sent.clear()
+	if world == null or content == null or content.ui == null: return
+
+	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_layout()
+	if pad.size != _last_size:
+		_last_size = pad.size
+		_stop_stick()
+		look_finger = -1
+	if not _free():
+		_stop_stick()
+		if not _photo(): look_finger = -1
+		if content.ui.title_card.visible or content.ui.open_panel != "" or world.player.controls_locked:
+			panel.visible = false
+	pad.queue_redraw()
+	_web_diagnostics(_delta)
+
+func _input(event: InputEvent) -> void :
+	if world == null or content == null or content.ui == null: return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			var b: = _button_at(event.position)
+			if not b.is_empty():
+				_press(b, event.index)
+				get_viewport().set_input_as_handled()
+		else:
+			held.erase(event.index)
+			if event.index == stick_finger: _stop_stick()
+			if event.index == look_finger: look_finger = -1
+	elif event is InputEventScreenDrag:
+		if event.index == stick_finger:
+			stick_at = event.position
+			_apply_stick()
+			get_viewport().set_input_as_handled()
+		elif event.index == look_finger and _photo():
+			var lens: Camera3D = world.activities.photo_camera
+			lens.rotation.y -= event.relative.x * LOOK_SPEED * 0.6
+			lens.rotation.x = clampf(lens.rotation.x - event.relative.y * LOOK_SPEED * 0.6, -1.2, 0.6)
+			get_viewport().set_input_as_handled()
+		elif event.index == look_finger:
+			var player: CharacterBody3D = world.player
+			player.cam_yaw -= event.relative.x * LOOK_SPEED
+			player.cam_pitch = clampf(player.cam_pitch - event.relative.y * LOOK_SPEED, -1.25, 0.4)
+			get_viewport().set_input_as_handled()
+
+func _unhandled_input(event: InputEvent) -> void :
+	if not event is InputEventScreenTouch or not event.pressed: return
+	if _photo():
+		if look_finger < 0: look_finger = event.index
+		return
+	if not _free(): return
+	if panel.visible:
+		panel.visible = false
+		return
+	if event.position.x < pad.size.x * 0.45:
+		if stick_finger < 0:
+			stick_finger = event.index
+			stick_origin = event.position
+			stick_at = event.position
+	elif look_finger < 0:
+		look_finger = event.index
+
+func _button_at(at: Vector2) -> Dictionary:
+	for b in buttons:
+		if b.show and at.distance_to(b.at) <= float(b.radius) + 10.0: return b
+	return {}
+
+func _press(b: Dictionary, finger: int) -> void :
+	held[finger] = b.id
+	if int(b.key) < 0:
+		_wheel(MOUSE_BUTTON_WHEEL_UP if int(b.key) == -1 else MOUSE_BUTTON_WHEEL_DOWN)
+		return
+	press(int(b.key))
+
+func press(key: int) -> void :
+
+	get_viewport().gui_release_focus()
+	if key == KEY_SPACE and not world.player.controls_locked:world.player.jump()
+	_key(key, true)
+	_sent.append(key)
+
+func _key(key: int, pressed: bool) -> void :
+	var ev: = InputEventKey.new()
+	ev.physical_keycode = key as Key
+	ev.keycode = key as Key
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+
+func _wheel(button: int) -> void :
+	var ev: = InputEventMouseButton.new()
+	ev.button_index = button as MouseButton
+	ev.pressed = true
+	ev.position = pad.size / 2
+	Input.parse_input_event(ev)
+
+func _apply_stick() -> void :
+	var v: = (stick_at - stick_origin) / STICK_RADIUS
+	if v.length() > 1.0: v = v.normalized()
+	for pair in [["move_right", v.x], ["move_left", - v.x], ["move_back", v.y], ["move_forward", - v.y]]:
+		if pair[1] > 0.12: Input.action_press(pair[0], pair[1])
+		else: Input.action_release(pair[0])
+	var run: = v.length() > 0.86
+	if run != _running:
+		_running = run
+		if run: Input.action_press("run")
+		else: Input.action_release("run")
+
+func _stop_stick() -> void :
+	if stick_finger < 0: return
+	stick_finger = -1
+	for action in ["move_right", "move_left", "move_back", "move_forward", "run"]: Input.action_release(action)
+	_running = false
+
+func _draw_pad() -> void :
+	var font: Font = preload("res://assets/fonts/LXGWWenKai-Regular.ttf")
+	if stick_finger >= 0:
+		pad.draw_circle(stick_origin, STICK_RADIUS, Color(1, 1, 1, 0.12))
+		pad.draw_arc(stick_origin, STICK_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.4), 2.0, true)
+		var knob: = stick_origin + (stick_at - stick_origin).limit_length(STICK_RADIUS)
+		pad.draw_circle(knob, 34.0, Color(1, 0.95, 0.85, 0.55))
+	elif _free():
+
+		var hint: = Vector2(150, pad.size.y - 140)
+		pad.draw_arc(hint, STICK_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.22), 2.0, true)
+		pad.draw_circle(hint, 30.0, Color(1, 1, 1, 0.12))
+	var t: = Time.get_ticks_msec() / 1000.0
+
+	if _focus != "e" and buttons.size() <= 2:
+		for b in buttons:
+			if not b.show or b.id != "e": continue
+			var what: = _e_words()
+			if what == "": continue
+			var ew: float = font.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+			var e_at: Vector2 = b.at + Vector2( - ew / 2, - b.radius - 20.0)
+			e_at.x = minf(e_at.x, pad.size.x - ew - 14.0)
+			pad.draw_rect(Rect2(e_at + Vector2(-10, -26), Vector2(ew + 20, 36)), Color(0.08, 0.1, 0.2, 0.7))
+			pad.draw_string(font, e_at, what, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 0.96, 0.88, 0.9))
+	for b in buttons:
+		if not b.show or b.id != _focus: continue
+		var beat: = 0.5 + 0.5 * sin(t * 4.0)
+		pad.draw_circle(b.at, b.radius + 6.0 + beat * 14.0, Color(1, 0.82, 0.35, 0.22 * (1.0 - beat) + 0.08))
+		pad.draw_arc(b.at, b.radius + 8.0 + beat * 14.0, 0, TAU, 48, Color(1, 0.86, 0.45, 0.95 - beat * 0.6), 5.0, true)
+		var coach = content.ui.get("coach")
+		if coach != null and coach.visible: continue
+		var tip: = "点这里 ▼"
+		if b.id == "e" and _e_words() != "": tip = _e_words() + " ▼"
+		var tw: float = font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+		var tip_at: Vector2 = b.at + Vector2( - tw / 2, - b.radius - 34.0 - beat * 6.0)
+		tip_at.x = minf(tip_at.x, pad.size.x - tw - 16.0)
+		var pill: = Rect2(tip_at + Vector2(-14, -32), Vector2(tw + 28, 44))
+		pad.draw_rect(pill, Color(0.08, 0.1, 0.2, 0.88))
+		pad.draw_rect(pill, Color(1, 0.84, 0.45, 0.95), false, 2.5)
+		pad.draw_string(font, tip_at, tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color("ffd76a"))
+	for b in buttons:
+		if not b.show: continue
+		var down: bool = held.values().has(b.id)
+		pad.draw_circle(b.at, b.radius, Color(0.12, 0.15, 0.25, 0.72 if down else 0.5))
+		pad.draw_arc(b.at, b.radius, 0, TAU, 48, Color(1, 0.84, 0.5, 0.9), 2.5, true)
+		var text: String = b.label
+		var size: = 38 if text.length() == 1 else 30
+		var w: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		pad.draw_string(font, b.at + Vector2( - w / 2, size * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color("fff4dc"))
+
+func _build_panel() -> void :
+	panel = PanelContainer.new()
+	var style: = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.15, 0.25, 0.9)
+	style.border_color = Color(1, 0.84, 0.5, 0.7)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(14)
+	style.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", style)
+
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	panel.offset_left = -404
+	panel.offset_right = -136
+	panel.offset_top = 10
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.visible = false
+	add_child(panel)
+	var grid: = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	panel.add_child(grid)
+	var font: Font = preload("res://assets/fonts/LXGWWenKai-Regular.ttf")
+	var items: = [
+		["快速存档", func(): content.ui.quick_save()], ["快速载入", func(): content.ui.quick_load()],
+		["载入存档", func(): content.ui.go_home(true)], ["回到首页", func(): content.ui.go_home()],
+		["换天色", _sender(KEY_T)], ["手灯", _sender(KEY_F)],
+		["拍照", _sender(KEY_O)], ["手记", _sender(KEY_J)],
+		["音乐", _sender(KEY_M)], ["指引", _sender(KEY_Q)],
+	]
+	for item in items:
+		var b: = Button.new()
+		b.text = item[0]
+		b.custom_minimum_size = Vector2(126, 52)
+		b.add_theme_font_override("font", font)
+		b.add_theme_font_size_override("font_size", 22)
+		b.focus_mode = Control.FOCUS_NONE
+		var action: Callable = item[1]
+		b.pressed.connect( func():
+			panel.visible = false
+			action.call())
+		grid.add_child(b)
+
+func toggle_more() -> void :
+	panel.visible = not panel.visible
+
+func _sender(key: int) -> Callable:
+	return func(): press(key)
+
+# Browser integration: the APK interaction model above remains phone-only.
+const WORD_ACTIONS := {"R": "种花", "U": "浇水", "K": "打水漂", "C": "坐下", "T": "换天色", "X": "风铃", "L": "愿望灯", "V": "萤火虫", "F": "手灯", "G": "招手", "O": "摄影", "J": "手记", "Q": "指引", "N": "地图", "H": "帮助", "P": "故事", "Y": "设置", "M": "音乐", "E": "互动"}
 static var _press_word: RegEx
 
 ## Phone wording for texts written with keys in mind ("走近按 E", "X 拨风铃 · L 放愿望灯"):
@@ -60,8 +461,8 @@ static func words(text: String) -> String:
 	for i in range(presses.size() - 1, -1, -1):
 		var hit := presses[i]
 		var key := hit.get_string(1)
-		if ACTIONS.has(key):
-			text = text.substr(0, hit.get_start()) + "点“" + ACTIONS[key] + "”" + text.substr(hit.get_end())
+		if WORD_ACTIONS.has(key):
+			text = text.substr(0, hit.get_start()) + "点“" + WORD_ACTIONS[key] + "”" + text.substr(hit.get_end())
 	if _key_word == null:
 		_key_word = RegEx.new()
 		_key_word.compile("(^|· )[A-Z] +")
@@ -69,341 +470,30 @@ static func words(text: String) -> String:
 	if plain != text:plain += "（在菜单里）"
 	return plain.replace("地图 N", "地图").replace("（E）", "（点互动）")
 
-func _enabled() -> bool:
-	if "--touch-preview" in OS.get_cmdline_user_args():return true
-	if not OS.has_feature("web"):return false
-	# one decision for the whole page (web_shell.html sets it): touch controls, touch help and
-	# the page's camera helper must never disagree (an iPad in landscape used to get touch
-	# help without the joystick)
-	return bool(JavaScriptBridge.eval("window.starworldMobile === true"))
-
-func _ready() -> void:
-	layer = 8
-	if not _enabled():
-		set_process(false)
-		return
-	font = preload("res://assets/fonts/LXGWWenKai-Regular.ttf")
-	_build()
-
-func _box(bg: Color, border: Color, radius: int, width := 1) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = bg
-	box.border_color = border
-	box.set_border_width_all(width)
-	box.set_corner_radius_all(radius)
-	box.content_margin_left = 14
-	box.content_margin_right = 14
-	box.content_margin_top = 10
-	box.content_margin_bottom = 10
-	box.shadow_color = Color(0, 0, 0, 0.22)
-	box.shadow_size = 8
-	box.shadow_offset = Vector2(0, 3)
-	return box
-
-func _button(text: String, size: Vector2, font_size := 24) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = size
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.add_theme_font_override("font", font)
-	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", CREAM)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_stylebox_override("normal", _box(Color(0.07, 0.11, 0.22, 0.78), Color(0.86, 0.70, 0.43, 0.70), 22))
-	button.add_theme_stylebox_override("hover", _box(Color(0.15, 0.21, 0.34, 0.92), GOLD, 22))
-	button.add_theme_stylebox_override("pressed", _box(Color(0.24, 0.29, 0.39, 0.96), Color("ffe2a4"), 22))
-	button.add_theme_stylebox_override("focus", _box(Color(0, 0, 0, 0), Color("ffe2a4"), 22, 2))
-	return button
-
-func _place_bottom(button: Control, right: float, bottom: float, size: Vector2) -> void:
-	button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	button.offset_left = -right - size.x
-	button.offset_right = -right
-	button.offset_top = -bottom - size.y
-	button.offset_bottom = -bottom
-
-func _build() -> void:
-	root_control = Control.new()
-	root_control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root_control)
-	controls = Control.new()
-	controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_control.add_child(controls)
-	joy_base = Panel.new()
-	joy_base.custom_minimum_size = Vector2(220, 220)
-	joy_base.size = Vector2(220, 220)
-	joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	joy_base.add_theme_stylebox_override("panel", _box(Color(0.07, 0.11, 0.22, 0.48), Color(0.86, 0.70, 0.43, 0.50), 110))
-	controls.add_child(joy_base)
-	joy_knob = Panel.new()
-	joy_knob.custom_minimum_size = Vector2(92, 92)
-	joy_knob.size = Vector2(92, 92)
-	joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	joy_knob.add_theme_stylebox_override("panel", _box(Color(0.88, 0.75, 0.51, 0.70), Color("f5dfad"), 46))
-	controls.add_child(joy_knob)
-	interact_button = _pad_button("互动", Vector2(130, 106), 30, func():_tap_key(KEY_E))
-	interact_button.add_theme_stylebox_override("normal", _box(Color("#f2d397"), Color("#fff1c5"), 43, 2))
-	interact_button.add_theme_color_override("font_color", Color("#392940"))
-	jump_button = _pad_button("跳跃", Vector2(106, 94), 29, func():world.player.jump())
-	run_button = _pad_button("奔跑", Vector2(106, 82), 27, _toggle_run)
-	context_button = _pad_button("", Vector2(134, 80), 27, func():_tap_key(_context_key))
-	second_button = _pad_button("", Vector2(134, 80), 27, func():_tap_key(_second_key))
-	more_button = _pad_button("菜单", Vector2(112, 82), 27, _show_menu)
-	more_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	more_button.offset_left = -142
-	more_button.offset_right = -30
-	more_button.offset_top = 26
-	more_button.offset_bottom = 108
-	seat_button = _pad_button("起身", Vector2(130, 94), 29, func():_tap_key(KEY_C))
-	seat_sky_button = _pad_button("换天色", Vector2(134, 88), 27, func():_tap_key(KEY_T))
-	_build_menu()
-
-func _pad_button(label: String, size: Vector2, font_size: int, callback: Callable) -> Button:
-	var button := _button(label, size, font_size)
-	controls.add_child(button)
-	button.pressed.connect(callback)
-	_button_callbacks[button] = callback
-	return button
-
-func _toggle_run() -> void:
-	world.player.touch_run = not world.player.touch_run
-	run_button.text = "奔跑中" if world.player.touch_run else "奔跑"
-
-func _layout() -> void:
-	_last_size = root_control.size
-	# Godot uses a 720-high layout on phones; keep the thumb area out of navigation margins.
-	var edge := 42.0
-	var bottom := 40.0
-	_place_bottom(interact_button, edge, bottom, Vector2(130, 106))
-	_place_bottom(jump_button, edge + 148, bottom + 5, Vector2(106, 94))
-	_place_bottom(run_button, edge + 148, bottom + 111, Vector2(106, 82))
-	_place_bottom(context_button, edge, bottom + 119, Vector2(134, 80))
-	_place_bottom(second_button, edge, bottom + 210, Vector2(134, 80))
-	_place_bottom(seat_button, edge, bottom, Vector2(130, 94))
-	_place_bottom(seat_sky_button, edge, bottom + 108, Vector2(134, 88))
-	joy_center = Vector2(edge + 114, _last_size.y - bottom - 116)
-	joy_base.position = joy_center - Vector2(110, 110)
-	joy_knob.position = joy_center - Vector2(46, 46)
-	menu_panel.pivot_offset = menu_panel.size * .5
-	menu_panel.scale = Vector2.ONE * minf(1.0, (_last_size.x - 32.0) / maxf(menu_panel.size.x, 680.0))
-
-func _context_actions() -> void:
-	var tracked: Dictionary = world.content.director.tracked()
-	var hint := String(tracked.get("hint", ""))
-	if hint != _last_hint:
-		_last_hint = hint
-		_hint_keys.clear()
-		if _press_word == null:words(hint)
-		if _press_word != null:
-			for hit in _press_word.search_all(hint):
-				var key := hit.get_string(1)
-				if key in ["R", "U", "K", "C", "T", "X", "L", "V", "F", "G", "O"]:
-					var code := key.unicode_at(0)
-					if not _hint_keys.has(code):_hint_keys.append(code)
-	var keys := _hint_keys.duplicate()
-	if keys.is_empty():
-		var activity = world.activities
-		if activity.near(activity.GARDEN, 4.0):keys = [KEY_R, KEY_U]
-		elif activity.near(activity.WATER, 4.8):keys = [KEY_K]
-		elif activity.near(activity.TREE, 4.0):keys = [KEY_X, KEY_L]
-		elif activity.near(activity.CHAIR, 3.2):keys = [KEY_C]
-	_context_key = keys[0] if not keys.is_empty() else 0
-	_second_key = keys[1] if keys.size() >= 2 else 0
-	context_button.visible = _context_key != 0
-	second_button.visible = _second_key != 0
-	if _context_key:context_button.text = ACTIONS[char(_context_key)]
-	if _second_key:second_button.text = ACTIONS[char(_second_key)]
-
-func _build_menu() -> void:
-	menu_panel = PanelContainer.new()
-	menu_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	menu_panel.offset_left = -340
-	menu_panel.offset_right = 340
-	menu_panel.offset_top = -252
-	menu_panel.offset_bottom = 252
-	menu_panel.add_theme_stylebox_override("panel", _box(Color(0.045, 0.07, 0.15, 0.97), GOLD, 28))
-	menu_panel.visible = false
-	menu_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	root_control.add_child(menu_panel)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 14)
-	menu_panel.add_child(content)
-	var title := Label.new()
-	title.text = "星岛手记 · 旅行菜单"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", font)
-	title.add_theme_font_size_override("font_size", 30)
-	title.add_theme_color_override("font_color", CREAM)
-	content.add_child(title)
-	var tabs := HBoxContainer.new()
-	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.add_theme_constant_override("separation", 18)
-	content.add_child(tabs)
-	for tab in [["旅行", false], ["小动作", true]]:
-		var button := _button(tab[0], Vector2(230, 64), 30)
-		button.pressed.connect(func():menu_actions = tab[1]; _fill_menu())
-		tabs.add_child(button)
-	menu_scroll = ScrollContainer.new()
-	menu_scroll.custom_minimum_size = Vector2(620, 248)
-	menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	content.add_child(menu_scroll)
-	menu_grid = GridContainer.new()
-	menu_grid.columns = 3
-	menu_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_grid.add_theme_constant_override("h_separation", 12)
-	menu_grid.add_theme_constant_override("v_separation", 12)
-	menu_scroll.add_child(menu_grid)
-	var close := _button("继续旅行", Vector2(300, 70), 30)
-	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	close.pressed.connect(_close_menu)
-	content.add_child(close)
-	_fill_menu()
-
-func _fill_menu() -> void:
-	for child in menu_grid.get_children():
-		menu_grid.remove_child(child)
-		child.queue_free()
-	var actions := [
-		["快速存档", KEY_F5], ["载入存档", KEY_F9], ["回到首页", KEY_B],
-		["故事", KEY_P], ["地图", KEY_N], ["星岛手记", KEY_J],
-		["换天色", KEY_T], ["设置", KEY_Y], ["帮助", KEY_H]]
-	if menu_actions:
-		actions = [
-			["种花", KEY_R], ["浇水", KEY_U], ["坐下 / 起身", KEY_C],
-			["风铃", KEY_X], ["愿望灯", KEY_L], ["打水漂", KEY_K],
-			["萤火虫", KEY_V], ["手灯", KEY_F], ["摄影", KEY_O],
-			["音乐", KEY_M], ["招手", KEY_G], ["路线指引", KEY_Q]]
-	for action in actions:
-		var button := _button(action[0], Vector2(194, 68), 29)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(func():_tap_key(action[1]); _close_menu())
-		menu_grid.add_child(button)
-	menu_scroll.scroll_vertical = 0
-
-func _show_menu() -> void:
-	menu_actions = false
-	_fill_menu()
-	menu_panel.visible = true
-	controls.visible = false
-	_reset_touch()
-
-func _close_menu() -> void:
-	menu_panel.visible = false
-
-func _tap_key(code: int) -> void:
-	var event := InputEventKey.new()
-	event.physical_keycode = code
-	event.keycode = code
-	event.pressed = true
-	Input.parse_input_event(event)
-	var release := func():
-		var up := InputEventKey.new()
-		up.physical_keycode = code
-		up.keycode = code
-		up.pressed = false
-		Input.parse_input_event(up)
-	get_tree().create_timer(0.09).timeout.connect(release)
-
-func _reset_touch() -> void:
-	joy_id = -1
-	look_id = -1
-	_button_fingers.clear()
-	if is_instance_valid(world.player):
-		world.player.touch_move = Vector2.ZERO
-		world.player.touch_run = false
-	if is_instance_valid(run_button):run_button.text = "奔跑"
-	if is_instance_valid(joy_knob):joy_knob.position = joy_center - Vector2(46, 46)
-
+var _last_size := Vector2.ZERO
+var _diag_clock := 0.0
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(controls):
-		_reset_touch()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(pad):
+		_stop_stick()
+		look_finger = -1
+		held.clear()
+		for key in _sent:_key(key, false)
+		_sent.clear()
 
-func _process(delta: float) -> void:
-	if not is_instance_valid(world) or not is_instance_valid(world.content) or not is_instance_valid(world.content.ui):return
-	if _last_size != root_control.size:
-		_layout()
-		_reset_touch()
-	var ui = world.content.ui
-	var was_playable := _playable
-	_playable = ui.menu.visible and ui.open_panel == ""
-	_seated = world.scene_actions.in_vista()
-	if not _playable:menu_panel.hide()
-	controls.visible = (_playable or _seated) and not menu_panel.visible
-	if was_playable and not _playable:_reset_touch()
-	seat_button.visible = _seated
-	seat_sky_button.visible = _seated
-	for item in [joy_base, joy_knob, interact_button, jump_button, run_button, more_button]:
-		item.visible = _playable
-	_hint_clock -= delta
-	if _hint_clock <= 0 and _playable:
-		_hint_clock = .2
-		_context_actions()
-	if not _playable:
-		context_button.hide()
-		second_button.hide()
-		_hint_clock = 0.0
-	_js_clock += delta
-	if OS.has_feature("web") and _js_clock >= 0.25:
-		_js_clock = 0.0
-		var buttons := {}
-		var targets: Array = _button_callbacks.keys()
-		if menu_panel.visible:targets.append_array(menu_panel.find_children("*", "Button", true, false))
-		for control in targets:
-			if control.is_visible_in_tree():
-				var center: Vector2 = control.get_global_rect().get_center()
-				buttons[control.text] = [center.x, center.y]
-		JavaScriptBridge.eval("window.starworldTouch = " + JSON.stringify({"controlsVisible": controls.visible, "menuOpen": menu_panel.visible, "move": [world.player.touch_move.x, world.player.touch_move.y], "yaw": world.player.cam_yaw, "grounded": world.player.is_on_floor(), "jumps": world.player.jumps_completed, "joystick": [joy_center.x, joy_center.y], "buttons": buttons, "fps": Engine.get_frames_per_second()}))
-
-func _input(event: InputEvent) -> void:
-	if not is_instance_valid(controls) or not controls.is_visible_in_tree():return
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			for button in _button_callbacks:
-				if button.is_visible_in_tree() and button.get_global_rect().has_point(event.position):
-					_button_fingers[event.index] = button
-					get_viewport().set_input_as_handled()
-					return
-			if not _playable:return
-			if joy_id < 0 and event.position.distance_to(joy_center) <= 125.0:
-				joy_id = event.index
-				_update_joystick(event.position)
-				get_viewport().set_input_as_handled()
-			elif look_id < 0 and event.position.x > root_control.size.x * .46 and event.position.y > 120:
-				look_id = event.index
-				get_viewport().set_input_as_handled()
-		elif _button_fingers.has(event.index):
-			var button: Button = _button_fingers[event.index]
-			_button_fingers.erase(event.index)
-			if not event.canceled and button.is_visible_in_tree() and button.get_global_rect().has_point(event.position):
-				_button_callbacks[button].call()
-			get_viewport().set_input_as_handled()
-		elif event.index == joy_id:
-			joy_id = -1
-			world.player.touch_move = Vector2.ZERO
-			joy_knob.position = joy_center - Vector2(46, 46)
-			get_viewport().set_input_as_handled()
-		elif event.index == look_id:
-			look_id = -1
-			get_viewport().set_input_as_handled()
-	elif event is InputEventScreenDrag:
-		if event.index == joy_id:
-			_update_joystick(event.position)
-			get_viewport().set_input_as_handled()
-		elif event.index == look_id:
-			var relative: Vector2 = event.relative.limit_length(130)
-			world.player.cam_yaw -= relative.x * .0031
-			world.player.cam_pitch = clampf(world.player.cam_pitch - relative.y * .0027, -.94, .28)
-			get_viewport().set_input_as_handled()
-		elif _button_fingers.has(event.index):
-			get_viewport().set_input_as_handled()
-
-func _update_joystick(position: Vector2) -> void:
-	var delta := position - joy_center
-	var strength := clampf((delta.length() - 12.0) / 78.0, 0, 1)
-	var offset := delta.normalized() * strength
-	world.player.touch_move = offset
-	joy_knob.position = joy_center + offset * 68.0 - Vector2(46, 46)
+func _web_diagnostics(delta: float) -> void:
+	_diag_clock += delta
+	if not OS.has_feature("web") or _diag_clock < .25:return
+	_diag_clock = 0.0
+	var shown := {}
+	for b in buttons:
+		if b.show:shown[b.label] = [b.at.x, b.at.y]
+	for b in content.ui.menu.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree():
+			var at: Vector2 = b.get_global_rect().get_center()
+			shown[b.text] = [at.x, at.y]
+	if panel.visible:
+		for b in panel.find_children("*", "Button", true, false):
+			var at: Vector2 = b.get_global_rect().get_center()
+			shown[b.text] = [at.x, at.y]
+	var move := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	JavaScriptBridge.eval("window.starworldTouch = " + JSON.stringify({"profile":"apk-1.0.42", "controlsVisible":_free(), "menuOpen":panel.visible or content.ui._menu_open,"move":[move.x,move.y],"yaw":world.player.cam_yaw,"grounded":world.player.is_on_floor(),"jumps":world.player.jumps_completed,"joystick":[150.0,pad.size.y-140.0],"buttons":shown,"focus":_focus,"fps":Engine.get_frames_per_second()}))

@@ -52,12 +52,10 @@ body.mobile small{line-height:1.6}
 #camera-help button{font-size:inherit;padding:2px 10px;margin-left:8px}
 </style>
 <div id="camera-help" hidden><span id="camera-copy" role="status"></span><button type="button" id="camera-lock">锁定镜头</button></div>
+<style>#device-switch{display:block;color:#e4d7b8;font-size:12px;margin-top:10px;text-decoration:underline;text-underline-offset:3px}</style>
+<script>document.querySelector('.panel').insertAdjacentHTML('beforeend','<a id="device-switch"></a>');</script>
+<script src="../assets/play-device.js?v=apk-dec02"></script>
 <script>
-// the one place that decides phone mode: ?device=mobile / ?device=desktop force it, otherwise a
-// finger as the main pointer (phones, tablets). Touch controls and help text follow this.
-const starworldDevice = new URLSearchParams(location.search).get('device');
-window.starworldMobile = starworldDevice === 'mobile' || (starworldDevice !== 'desktop' && matchMedia('(pointer:coarse)').matches);
-document.body.classList.toggle('mobile', window.starworldMobile);
 if (window.starworldMobile) {
   const fullscreen = document.getElementById('phone-full');
   fullscreen.hidden = !document.documentElement.requestFullscreen;

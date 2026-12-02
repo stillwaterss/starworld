@@ -363,9 +363,17 @@ var _tutorial_clock := 0.0
 var _tutorial_start := Vector3.ZERO
 var _tutorial_yaw := 0.0
 var _tutorial_done := false
+var coach
 
 func start_tutorial() -> void:
 	if content.state.flag("tutorial_done") or content.test_session or _tutorial >= 0:return
+	if _touch_mode():
+		coach = preload("res://scripts/content/mobile_coach.gd").new()
+		coach.content = content
+		content.add_child(coach)
+		_tutorial = TUTORIAL.size()
+		coach.start()
+		return
 	if not is_instance_valid(tutorial_card):
 		tutorial_card = PanelContainer.new()
 		tutorial_card.add_theme_stylebox_override("panel", Cozy.card(.9, 22, 18))
@@ -464,6 +472,7 @@ func _card() -> StyleBoxFlat:
 	return style
 
 func _label(text: String, size := 17, color := INK) -> Label:
+	if _touch_mode():size = int(size * 1.25)
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", size)
@@ -474,6 +483,9 @@ func _label(text: String, size := 17, color := INK) -> Label:
 
 func _button(text: String, callback: Callable, size := 16) -> Button:
 	var button := Button.new()
+	if _touch_mode():
+		size = int(size * 1.3)
+		button.focus_mode = Control.FOCUS_NONE
 	button.text = text
 	button.add_theme_font_size_override("font_size", size)
 	button.pressed.connect(func():
@@ -662,14 +674,26 @@ func _build_menu() -> void:
 	var toggle := _button("菜单  Tab", toggle_menu, 16)
 	toggle.custom_minimum_size = Vector2(130, 42)
 	toggle.size_flags_horizontal = Control.SIZE_SHRINK_END
-	# phones: the touch layer has its own "玩法" button in this corner (menu stays visible: it is
-	# the "playable" signal the touch layer and the page follow)
-	toggle.visible = not _touch_mode()
+	# The desktop menu stays intact; phones use the original APK's compact drawer.
+	toggle.visible = true
+	if _touch_mode():
+		menu.offset_left = -136
+		toggle.text = "菜单"
+		toggle.custom_minimum_size = Vector2(112, 52)
+		_solid(toggle)
 	menu.add_child(toggle)
 	menu_list = VBoxContainer.new()
 	menu_list.add_theme_constant_override("separation", 6)
 	menu_list.visible = false
 	menu.add_child(menu_list)
+	if _touch_mode():
+		for item in [["故事", toggle_panel.bind("story")], ["地图", toggle_panel.bind("map")], ["设置", toggle_panel.bind("settings")], ["帮助", toggle_panel.bind("help")], ["更多", func():content.world.get_node("TouchControls").toggle_more()]]:
+			var b := _button(item[0], item[1], 21)
+			b.custom_minimum_size = Vector2(112, 52)
+			_solid(b)
+			b.pressed.connect(func():_set_menu_open(false))
+			menu_list.add_child(b)
+		return
 	for item in [["故事 P", toggle_panel.bind("story")], ["地图 N", toggle_panel.bind("map")], ["设置 Y", toggle_panel.bind("settings")], ["帮助 H", toggle_panel.bind("help")], ["存档 F5", quick_save], ["读档 F9", go_home.bind(true)], ["回到首页 B", go_home]]:
 		var b := _button(item[0], item[1], 16)
 		b.custom_minimum_size = Vector2(182, 40)
@@ -680,6 +704,18 @@ func _build_menu() -> void:
 func _touch_mode() -> bool:
 	return TouchWords.touch()
 const TouchWords := preload("res://scripts/touch_controls.gd")
+
+# The compact, solid phone menu uses the original APK's drawing style.
+static func _solid(button: Button) -> void:
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(.12, .15, .25, .92 if state == "pressed" else .78)
+		box.border_color = Color(1, .84, .5, .75)
+		box.set_border_width_all(2)
+		box.set_corner_radius_all(12)
+		box.set_content_margin_all(6)
+		button.add_theme_stylebox_override(state, box)
+	button.add_theme_color_override("font_color", Color("fff4dc"))
 
 func toggle_menu() -> void:
 	_set_menu_open(not _menu_open)
@@ -908,6 +944,13 @@ func quick_save() -> void:
 		return
 	_feedback("已存档 · %s · %s" % [meta.when, meta.chapter])
 
+func quick_load() -> void:
+	var slots := SaveSlots.list()
+	if slots.is_empty():
+		_feedback("还没有存档。")
+		return
+	_load_slot(String(slots[0].id))
+
 func _continue_game() -> void:
 	if content.state.data.started:start_story()
 	else:free_roam()
@@ -951,6 +994,11 @@ var _leaving := false
 
 func _title_settings() -> void:
 	_settings_from_title = _open("settings")
+
+func _switch_device() -> void:
+	if not OS.has_feature("web"):return
+	if content.state.persistent:content.state.save()
+	JavaScriptBridge.eval("window.starworldSwitchDevice?.()")
 
 func _open_trailer() -> void:
 	if OS.has_feature("web"):JavaScriptBridge.eval("window.open('../trailer.html', '_blank', 'noopener')")
@@ -1085,6 +1133,8 @@ func _build_settings() -> void:
 	actions.add_child(settings_save)
 	actions.add_child(_button("载入存档", go_home.bind(true), 16))
 	actions.add_child(_button("结束游戏", _exit_game, 16))
+	if OS.has_feature("web"):
+		box.add_child(_button("切换到电脑键鼠（自动保存）" if _touch_mode() else "切换到手机触控（自动保存）", _switch_device, 17))
 	settings_notice = _label("声音与指引设置会自动保存。", 15, SOFT)
 	box.add_child(settings_notice)
 

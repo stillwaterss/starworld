@@ -11,7 +11,7 @@ const out=process.env.STARWORLD_EVIDENCE || 'browser-evidence/mobile';
  // Cloud runners have no phone GPU. Keep the touch layout and DPR check, with a
  // smaller backing canvas so software rendering doesn't stall the test's clock.
  const viewport=process.platform==='win32'?{width:844,height:390}:{width:480,height:260};
- const context=await browser.newContext({viewport,isMobile:true,hasTouch:true,deviceScaleFactor:process.platform==='win32'?3:1,locale:'zh-CN'});
+ const context=await browser.newContext({viewport,isMobile:true,hasTouch:true,deviceScaleFactor:process.platform==='win32'?3:1,locale:'zh-CN',userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'});
  const page=await context.newPage(), errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('crash',()=>errors.push('Chrome tab crashed'));
@@ -29,7 +29,8 @@ const out=process.env.STARWORLD_EVIDENCE || 'browser-evidence/mobile';
   await page.touchscreen.tap(pos.x,pos.y);
  }
  try {
-  await page.goto(url+'?device=mobile',{waitUntil:'domcontentloaded'});
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  assert.equal(await page.evaluate(()=>window.starworldMobile),true,'Android must enter touch mode automatically');
   await page.locator('#start').tap();
   await wait(()=>window.starworldSceneReady && window.starworldUi?.title && document.body.classList.contains('ready'),null,280000);
   console.log("MOBILE_TITLE_READY");
@@ -51,6 +52,7 @@ const out=process.env.STARWORLD_EVIDENCE || 'browser-evidence/mobile';
   console.log("MOBILE_CHAPTER_STARTED");
   await wait(()=>window.starworldTouch.grounded === true);
   const start=await probe();
+  assert.equal(start.touch.profile,'apk-1.0.42');
   assert.equal(start.late,undefined);
   await page.screenshot({path:out+'/in-game.png'});
   const j=scale(start.touch.joystick,start.ui,box);
@@ -71,10 +73,12 @@ const out=process.env.STARWORLD_EVIDENCE || 'browser-evidence/mobile';
   await send('touchStart',[stick]);await send('touchMove',[move]);await wait(()=>window.starworldTouch.move.some(x=>x!==0));await send('touchCancel');
   await wait(()=>window.starworldTouch.move.every(x=>x===0));
   await tap('菜单');await wait(()=>window.starworldTouch.menuOpen);
+  await tap('更多');await wait(()=>window.starworldTouch.menuOpen && window.starworldTouch.buttons['快速存档']);
   await page.screenshot({path:out+'/menu.png'});
   await tap('快速存档');await wait(()=>window.starworldUi.saveSlots>0);
   await wait(()=>!window.starworldTouch.menuOpen);
   await tap('菜单');await wait(()=>window.starworldTouch.menuOpen);
+  await tap('更多');await wait(()=>window.starworldTouch.menuOpen && window.starworldTouch.buttons['载入存档']);
   await tap('载入存档');await wait(()=>window.starworldUi.title && window.starworldUi.saveSlots>0);
   await wait(()=>window.starworldUi.buttons.some(x=>x.text.includes('第一章')));
   console.log('MOBILE_TOUCH_SAVE_PASS');

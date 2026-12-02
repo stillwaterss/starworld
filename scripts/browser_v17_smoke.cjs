@@ -17,6 +17,7 @@ const fs=require('node:fs');
   },{label,titleOnly},{timeout:20000});
   await page.waitForTimeout(650);
   const ui=await page.evaluate(()=>window.starworldUi);
+  if(await page.evaluate(()=>window.starworldMobile || window.starworldTouch != null))throw Error('Desktop entered phone controls');
   const item=(titleOnly?ui.buttons:ui.controls).find(x=>x.text===label || x.text.startsWith(label+'  →'));
   if(!item)throw Error('Visible game button missing: '+label);
   const box=await page.locator('canvas').boundingBox();
