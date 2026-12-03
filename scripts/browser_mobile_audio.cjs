@@ -39,7 +39,12 @@ const fs=require('node:fs');
   await wait(()=>starworldAudioStatus.musicPlaying[2]);
   const away=await context.newPage();await away.goto('about:blank');await away.bringToFront();
   await wait(()=>starworldDiagnostics().outputGains.every(g=>g===0)&&[...document.querySelectorAll('audio')].every(a=>a.paused));
+  await new Promise(resolve=>setTimeout(resolve,1500));
   await page.bringToFront();await wait(()=>starworldAudioStatus.musicPlaying[2]&&starworldDiagnostics().outputGains[0]>.99);
+  assert(await page.evaluate(()=>{
+   const s=starworldMobileAudio.stats(),night=s.voices.find(v=>v.key==='music_night');
+   return Math.abs(s.transportSeconds-night.time)<.6;
+  }),'Returning from the trailer must keep weather tracks on the resumed music clock');
   await away.close();
   assert.equal(await page.locator('audio').count(),5);
   assert.deepEqual(errors,[]);

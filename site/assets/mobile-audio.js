@@ -7,10 +7,11 @@
  const base=new URL('./mobile-audio/',document.currentScript.src);
  const durations=[137.142857,68.571429,68.571429];
  const names=['day','dusk','night'];
- let ctx,enabled=false,state=null,clock=0,restarts=0,lastError='',needsGesture=false;
+ let ctx,enabled=false,state=null,clock=0,pausedAt=null,restarts=0,lastError='',needsGesture=false;
  const voices=[];
  const clamp=n=>Math.max(0,Math.min(1,Number(n)||0));
  const foreground=()=>document.visibilityState!=='hidden'&&document.hasFocus();
+ const transport=()=>ctx?Math.max(0,(pausedAt===null?ctx.currentTime:pausedAt)-clock):0;
  function ensure(){
   if(ctx)return;
   ctx=new (window.AudioContext||window.webkitAudioContext)();
@@ -26,7 +27,7 @@
    const voice={kind,audio,gain,pan,key:null,index:-1,wanted:0,pendingSeek:null,pendingPlay:false};
    audio.addEventListener('loadedmetadata',()=>{
     if(voice.pendingSeek!==null){
-     const seek=voice.pendingSeek===-1?Math.max(0,ctx.currentTime-clock)%audio.duration:voice.pendingSeek;
+     const seek=voice.pendingSeek===-1?transport()%audio.duration:voice.pendingSeek;
      try{audio.currentTime=seek;}catch{}
      voice.pendingSeek=null;
     }
@@ -107,10 +108,10 @@
  }
  window.starworldMobileAudio={
   update(data){state=data;if(enabled){ensure();refresh();}else report();},
-  enable(){if(!enabled){ensure();clock=ctx.currentTime;}enabled=true;unlock();},
+  enable(){if(!enabled){ensure();clock=ctx.currentTime;pausedAt=foreground()?null:ctx.currentTime;}enabled=true;unlock();},
   restartForOpening(){
    if(!state)return;
-   ensure();clock=ctx.currentTime;restarts++;
+   ensure();clock=ctx.currentTime;pausedAt=foreground()?null:ctx.currentTime;restarts++;
    state={...state,gains:[0,0,1]};refresh();
    for(const v of voices.filter(v=>v.kind!=='fountain'&&v.key)){
     if(v.audio.readyState>=1){try{v.audio.currentTime=0;}catch{v.pendingSeek=0;}}
@@ -118,7 +119,7 @@
    }
    report();
   },
-  stats:()=>({enabled,voices:voices.filter(v=>v.key).map(v=>({
+  stats:()=>({enabled,transportSeconds:transport(),voices:voices.filter(v=>v.key).map(v=>({
    key:v.key,playing:!v.audio.paused,time:v.audio.currentTime,ready:v.audio.readyState,
    buffered:v.audio.buffered.length?v.audio.buffered.end(v.audio.buffered.length-1)-v.audio.buffered.start(0):0,
   })),needsGesture,error:lastError,restarts}),
@@ -128,8 +129,12 @@
  function visibility(){
   if(!ctx)return;
   if(!foreground()){
+   if(pausedAt===null)pausedAt=ctx.currentTime;
    for(const v of voices){v.audio.pause();v.gain.gain.cancelScheduledValues(ctx.currentTime);v.gain.gain.setValueAtTime(0,ctx.currentTime);}
-  }else if(enabled)unlock();
+  }else{
+   if(pausedAt!==null){clock+=ctx.currentTime-pausedAt;pausedAt=null;}
+   if(enabled)unlock();
+  }
  }
  addEventListener('blur',visibility);addEventListener('focus',visibility);
  document.addEventListener('visibilitychange',visibility);
