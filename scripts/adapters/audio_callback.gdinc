@@ -7,6 +7,11 @@ func _enable_web_sound(_args: Array) -> void:
 	if settings.music <= 0.0:settings.music = .8
 	if settings.ambience <= 0.0:settings.ambience = .7
 	apply_settings()
+	if _mobile_audio_enabled():
+		_web_loops_started=true
+		_mobile_audio_sync(true)
+		JavaScriptBridge.eval("window.starworldMobileAudio?.enable()")
+		return
 	for player in music + ambience:
 		if player.stream and not player.playing:player.play()
 	if fountain and fountain.stream and not fountain.playing:fountain.play()

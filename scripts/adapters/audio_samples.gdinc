@@ -11,4 +11,7 @@ func _web_prepare_audio_samples() -> void:
 		_enable_web_sound.call_deferred([])
 
 func _web_report_audio_samples() -> void:
+	if _mobile_audio_enabled():
+		_mobile_audio_sync(true)
+		return
 	JavaScriptBridge.eval("window.starworldAudioStatus = "+JSON.stringify({"backend":"browser_samples","started":_web_loops_started,"musicPlaying":music.map(func(p):return p.playing),"musicPositions":music.map(func(p):return p.get_playback_position()),"musicLengths":music.map(func(p):return p.stream.get_length()),"musicTypes":music.map(func(p):return p.playback_type),"registered":music.map(func(p):return AudioServer.is_stream_registered_as_sample(p.stream)),"gains":[gains.x,gains.y,gains.z]}))

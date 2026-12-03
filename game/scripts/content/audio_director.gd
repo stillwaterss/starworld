@@ -73,7 +73,7 @@ func bind_scene() -> void:
 	var registry = world.content.registry if world.get("content") else null
 	if registry and registry.has("fountain") and not fountain:
 		fountain = AudioStreamPlayer3D.new()
-		fountain.stream = _stream("amb_fountain")
+		fountain.stream = null if _mobile_audio_enabled() else _stream("amb_fountain")
 		fountain.bus = "Ambience"
 		fountain.unit_size = 3.0
 		fountain.max_distance = 16.0
@@ -90,7 +90,7 @@ func _player(id: String, bus: String) -> AudioStreamPlayer:
 	player.name = id
 	if OS.has_feature("web"):player.playback_type = AudioServer.PLAYBACK_TYPE_SAMPLE
 	player.bus = bus
-	player.stream = _stream(id)
+	player.stream = null if _mobile_audio_enabled() else _stream(id)
 	player.volume_db = -80
 	add_child(player)
 	return player
@@ -111,6 +111,10 @@ func restart_for_opening() -> void:
 	gains = Vector3(0, 0, 1)
 	duck = 0.0
 	_apply_gains()
+	if _mobile_audio_enabled():
+		_mobile_audio_sync(true)
+		JavaScriptBridge.eval("window.starworldMobileAudio?.restartForOpening()")
+		return
 	if OS.has_feature("web") and not _web_loops_started:return
 	for player in music + ambience:
 		if player.stream:
@@ -136,6 +140,7 @@ func _process(delta: float) -> void:
 	_apply_gains()
 
 func _apply_gains() -> void:
+	_mobile_audio_sync()
 	for i in 3:
 		var g := clampf(gains[i], 0, 1)
 		music[i].volume_db = linear_to_db(maxf(g, .0001)) + DUCK_DB * duck
@@ -181,6 +186,7 @@ func set_option(key: String, value) -> void:
 	save_settings()
 
 func apply_settings() -> void:
+	_mobile_audio_sync(true)
 	var levels := {"Music": settings.music, "Ambience": settings.ambience, "SFX": settings.sfx}
 	for bus in levels:
 		var index := AudioServer.get_bus_index(bus)
@@ -221,6 +227,11 @@ func _enable_web_sound(_args: Array) -> void:
 	if settings.music <= 0.0:settings.music = .8
 	if settings.ambience <= 0.0:settings.ambience = .7
 	apply_settings()
+	if _mobile_audio_enabled():
+		_web_loops_started=true
+		_mobile_audio_sync(true)
+		JavaScriptBridge.eval("window.starworldMobileAudio?.enable()")
+		return
 	for player in music + ambience:
 		if player.stream and not player.playing:player.play()
 	if fountain and fountain.stream and not fountain.playing:fountain.play()
@@ -241,4 +252,25 @@ func _web_prepare_audio_samples() -> void:
 		_enable_web_sound.call_deferred([])
 
 func _web_report_audio_samples() -> void:
+	if _mobile_audio_enabled():
+		_mobile_audio_sync(true)
+		return
 	JavaScriptBridge.eval("window.starworldAudioStatus = "+JSON.stringify({"backend":"browser_samples","started":_web_loops_started,"musicPlaying":music.map(func(p):return p.playing),"musicPositions":music.map(func(p):return p.get_playback_position()),"musicLengths":music.map(func(p):return p.stream.get_length()),"musicTypes":music.map(func(p):return p.playback_type),"registered":music.map(func(p):return AudioServer.is_stream_registered_as_sample(p.stream)),"gains":[gains.x,gains.y,gains.z]}))
+
+## Long music on phones uses compressed browser media, not whole-song PCM copies.
+func _mobile_audio_enabled() -> bool:
+	return OS.has_feature("web") and bool(JavaScriptBridge.eval("window.starworldMobile === true"))
+
+var _mobile_audio_tick := -1000
+func _mobile_audio_sync(force := false) -> void:
+	if not _mobile_audio_enabled():return
+	var stamp := Time.get_ticks_msec()
+	if not force and stamp - _mobile_audio_tick < 100:return
+	_mobile_audio_tick = stamp
+	var amount := 0.0
+	var pan := 0.0
+	if is_instance_valid(fountain) and is_instance_valid(world.player):
+		var rel: Vector3 = fountain.global_position - world.player.global_position
+		amount = pow(clampf(1.0 - rel.length() / 16.0, 0.0, 1.0), 2.0) * .8
+		pan = clampf(rel.dot(Vector3(cos(world.player.cam_yaw),0,-sin(world.player.cam_yaw))) / 10.0, -1.0, 1.0)
+	JavaScriptBridge.eval("window.starworldMobileAudio?.update(" + JSON.stringify({"gains":[gains.x,gains.y,gains.z],"settings":settings,"duck":duck,"fountain":amount,"pan":pan}) + ")")

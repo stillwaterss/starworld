@@ -26,6 +26,9 @@ def check(root):
       'web_exit':('scripts/web_platform.gd','exit_game'),
       'versioned_audio_shell':('web_shell.html','../assets/web-audio-v172.js'),
       'audio_opens_after_scene':('web_shell.html','window.starworldStartAudio()'),
+      'phone_long_audio_streamed':('scripts/content/audio_director.gd','null if _mobile_audio_enabled() else _stream(id)'),
+      'phone_audio_backend':('web_shell.html','../assets/mobile-audio.js'),
+      'phone_warmup_runtime':('scripts/performance.gd','var mobile: bool = world._mobile_web()'),
     }
     result={name:needle in (root/file).read_text('utf8') if (root/file).exists() else False for name,(file,needle) in rules.items()}
     layout=(root/'default_bus_layout.tres').read_text('utf8')
@@ -34,6 +37,7 @@ def check(root):
     js=(repo/'site/assets/web-audio-v172.js').read_text('utf8')
     result['loading_gate']=('gate.gain.value=0' in js and 'window.starworldGameAudioReady=true' in js)
     result['gain_buffers_reused']='samples:new Float32Array' in js
+    result['phone_warmup_build_template']='var mobile: bool = world._mobile_web()' in (repo/'scripts/adapters/performance_warmup.gdinc').read_text('utf8')
     failed=[k for k,v in result.items() if not v]
     if failed:raise RuntimeError('Native patch requires reviewing these web features: '+', '.join(failed))
     return result

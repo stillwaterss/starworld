@@ -30,7 +30,7 @@
 (function () {
 	'use strict';
 	const HERE = new URL('.', location.href).href;
-	const RUNS_PER_LANE = 3;
+	const RUNS_PER_LANE = window.starworldMobile ? 2 : 3;
 	const STALL_MS = 20000;        // a request that receives nothing for this long is stopped (its bytes are kept)
 	const FIRST_BYTE_MS = 20000;   // no answer at all (a busy line can take a while to answer)
 	const CACHE_PREFIX = 'starworld-parts-';
@@ -85,8 +85,11 @@
 		} catch (e) { return null; }
 	}
 	async function keep(part, buf) {
-		if (!S.cache) return;
-		try { await S.cache.put(HERE + part.name, new Response(buf)); } catch (e) { /* quota: fine */ }
+		if (!S.cache) return false;
+		try {
+			await S.cache.put(HERE + part.name, new Response(buf, {headers:{'Content-Length':String(buf.length)}}));
+			return true;
+		} catch (e) { return false; }
 	}
 
 	/* Lanes: this site twice (with / without cookies: two connections), each mirror once. */
@@ -201,7 +204,7 @@
 				if (job.got >= job.part.size || job.done) break;
 			}
 			if (job.got > job.part.size) throw new Error('size ' + job.part.name);
-			if (job.got === job.part.size) finish(job);
+			if (job.got === job.part.size) await finish(job);
 			if (!job.done) throw new Error('short ' + job.part.name);
 			lane.fails = 0; lane.done++;
 		} catch (e) {
@@ -242,32 +245,45 @@
 		} catch (e) { /* offline: the retries go on */ }
 		setTimeout(() => { checking = false; }, 30000);
 	}
-	function finish(job) {
+	async function finish(job) {
 		if (job.done) return;
 		job.done = true;
 		const buf = new Uint8Array(job.part.size);
 		let at = 0;
 		for (const c of job.chunks) { buf.set(c, at); at += c.length; }
 		job.chunks = null;
-		job.buf = buf;
 		for (const r of job.runs) r.ctl.abort();
-		keep(job.part, buf);
-		job.resolve(buf);
+		if (job.storeOnly && await keep(job.part, buf)) {
+			job.buf = {cacheKey:HERE + job.part.name, size:job.part.size};
+		} else {
+			job.buf = buf;
+			if (!job.storeOnly) keep(job.part, buf);
+		}
+		job.resolve(job.buf);
 	}
 
 	/* Download every part of the given files over all lanes; resolves to one Uint8Array per file. */
 	async function download(files, onBytes) {
 		const jobs = [];
 		for (const file of files) for (const part of file.parts) {
-			const job = { part, got: 0, chunks: [], runs: new Set(), done: false, buf: null, onBytes };
+			const job = { part, got: 0, chunks: [], runs: new Set(), done: false, buf: null, onBytes, storeOnly:!!(window.starworldMobile && S.cache) };
 			job.promise = new Promise((res) => { job.resolve = res; });
 			jobs.push(job);
 		}
 		const queue = [];
-		await Promise.all(jobs.map(async (job) => {
+		const restore = async (job) => {
 			const hit = await cached(job.part);
-			if (hit) { job.done = true; job.buf = hit; S.loaded += hit.length; onBytes(hit.length); job.resolve(hit); }
-		}));
+			if (hit) {
+				job.done = true;
+				job.buf = job.storeOnly ? {cacheKey:HERE + job.part.name, size:job.part.size} : hit;
+				S.loaded += hit.length; onBytes(hit.length); job.resolve(job.buf);
+			}
+		};
+		if (window.starworldMobile) {
+			// Do not read all 50 MB of cached responses into ArrayBuffers together.
+			let cursor=0;
+			await Promise.all([0,1].map(async()=>{while(cursor<jobs.length)await restore(jobs[cursor++]);}));
+		} else await Promise.all(jobs.map(restore));
 		for (const job of jobs) if (!job.done) queue.push(job);
 		const open = () => jobs.some((j) => !j.done);
 		function next(lane) {
@@ -328,10 +344,18 @@
 		// holding a second uncompressed copy before Godot reads the response.
 		let i = 0;
 		return new ReadableStream({
-			pull(controller) {
+			async pull(controller) {
 				if (i === parts.length) { controller.close(); return; }
-				const part = parts[i];
+				let part = parts[i];
 				parts[i++] = null;
+				if (part && part.cacheKey) {
+					let response = await S.cache.match(part.cacheKey);
+					if (!response) response = await fetch(part.cacheKey, {cache:'no-store'});
+					if (!response.ok) throw new Error('Cannot read downloaded game part');
+					const bytes = new Uint8Array(await response.arrayBuffer());
+					if (bytes.length !== part.size) throw new Error('Downloaded game part has changed');
+					part = bytes;
+				}
 				controller.enqueue(part);
 			}
 		}).pipeThrough(new DecompressionStream('gzip'));
@@ -375,6 +399,8 @@
 			onStatus && onStatus({ loaded: S.total, total: S.total, speed: 0, left: 0, text: '下载完成，正在解压…', detail: '' });
 			if (window.starworldMobile) {
 				S.bytes = { [m.wasm_name]: wasmParts, [m.pck_name]: pckParts };
+				S.retainedDownloadBytes = wasmParts.concat(pckParts).reduce((n,p)=>n+(p.byteLength||0),0);
+				S.cacheBackedStartup = S.retainedDownloadBytes === 0;
 			} else {
 				const [wasm, pck] = await Promise.all([gunzip(wasmParts, m.files.wasm.raw), gunzip(pckParts, m.files.pck.raw)]);
 				S.bytes = { [m.wasm_name]: wasm, [m.pck_name]: pck };
@@ -430,6 +456,7 @@
 
 	function stats() {
 		return { loaded: S.loaded, total: S.total, resumed: S.resumed, retries: S.retries, why: S.why,
+			retainedDownloadBytes:S.retainedDownloadBytes, cacheBackedStartup:S.cacheBackedStartup,
 			rescues: S.rescues || 0, lanes: S.lanes.map((l) => ({ base: l.base, cred: l.cred, rescue: !!l.rescue, mb: +(l.bytes / 1048576).toFixed(2), parts: l.done, dead: l.dead })) };
 	}
 	window.StarLoader = { prefetch, ready: () => readyPromise, serve, late, active: () => !!S.manifest, stats };

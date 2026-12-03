@@ -1,0 +1,17 @@
+## Long music on phones uses compressed browser media, not whole-song PCM copies.
+func _mobile_audio_enabled() -> bool:
+	return OS.has_feature("web") and bool(JavaScriptBridge.eval("window.starworldMobile === true"))
+
+var _mobile_audio_tick := -1000
+func _mobile_audio_sync(force := false) -> void:
+	if not _mobile_audio_enabled():return
+	var stamp := Time.get_ticks_msec()
+	if not force and stamp - _mobile_audio_tick < 100:return
+	_mobile_audio_tick = stamp
+	var amount := 0.0
+	var pan := 0.0
+	if is_instance_valid(fountain) and is_instance_valid(world.player):
+		var rel: Vector3 = fountain.global_position - world.player.global_position
+		amount = pow(clampf(1.0 - rel.length() / 16.0, 0.0, 1.0), 2.0) * .8
+		pan = clampf(rel.dot(Vector3(cos(world.player.cam_yaw),0,-sin(world.player.cam_yaw))) / 10.0, -1.0, 1.0)
+	JavaScriptBridge.eval("window.starworldMobileAudio?.update(" + JSON.stringify({"gains":[gains.x,gains.y,gains.z],"settings":settings,"duck":duck,"fountain":amount,"pan":pan}) + ")")

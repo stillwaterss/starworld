@@ -47,7 +47,11 @@
   let peak=0;
   for(const ctx of window.starworldAudioContexts){const r=route(ctx);r.meter.getFloatTimeDomainData(r.samples);let sum=0;for(const x of r.samples)sum+=x*x;peak=Math.max(peak,Math.sqrt(sum/r.samples.length));}
   window.starworldAudioPeak=Math.max(window.starworldAudioPeak,peak);
-  if(ready&&foreground()&&peak>.00002){lastAudioAt=performance.now();sound.textContent='声音已开启 · 恢复';note.textContent='';}
+  const mobile=window.starworldMobile&&window.starworldAudioStatus?.backend==='mobile_streams'?window.starworldAudioStatus:null;
+  if(ready&&foreground()&&mobile&&(mobile.needsGesture||mobile.error)){
+   sound.textContent='点一下开启音乐';note.textContent=mobile.error||'浏览器需要再点一下才能播放音乐。';
+  }
+  else if(ready&&foreground()&&peak>.00002){lastAudioAt=performance.now();sound.textContent='声音已开启 · 恢复';note.textContent='';}
   else if(ready&&foreground()&&wantsSound&&performance.now()-lastAudioAt>10000){sound.textContent='开启声音';note.textContent='若仍无声，请点击开启声音，并检查标签页是否静音。';}
  },250);
  window.starworldDiagnostics=()=>({ready,foreground:foreground(),outputGains:window.starworldAudioContexts.map(c=>route(c).gate.gain.value),contexts:window.starworldAudioContexts.map(c=>({state:c.state,sampleRate:c.sampleRate,currentTime:c.currentTime})),peakRms:window.starworldAudioPeak,meters:window.starworldAudioMeters.length,gatedUntilReady:true,backend:window.starworldAudioStatus?.backend});
